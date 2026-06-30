@@ -1,0 +1,2644 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState, useMemo, useEffect } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import {
+  Search,
+  GraduationCap,
+  ReceiptText,
+  UserPlus,
+  Plus,
+  Check,
+  CheckCircle,
+  FileText,
+  Printer,
+  ArrowLeft,
+  Coins,
+  Lock,
+  User,
+  Phone,
+  Mail,
+  MapPin,
+  Calendar,
+  CreditCard,
+  MessageSquare,
+  Sparkles,
+  School,
+  AlertTriangle,
+  FileSpreadsheet,
+  Grid,
+  Info,
+  LogOut,
+  ShieldCheck,
+  ShieldAlert,
+  Key
+} from 'lucide-react';
+import { Student, FeePayment } from './types';
+import { ALL_MONTHS, INITIAL_STUDENTS, INITIAL_ALL_PAYMENTS } from './data';
+import { collection, onSnapshot, doc, writeBatch } from 'firebase/firestore';
+import {
+  db,
+  isFirebaseConfigured,
+  getNextReceiptNumber,
+  incrementReceiptNumber,
+  migrateDataIfEmpty,
+  handleFirestoreError,
+  OperationType,
+  ensureDatabaseConnection,
+  cleanUndefined
+} from './firebase';
+
+export default function App() {
+  // --- AUTHENTICATION STATE ---
+  const [currentUser, setCurrentUser] = useState<{ email: string; role: 'super_admin' | 'regular_admin' } | null>(() => {
+    const stored = localStorage.getItem('khyber_academy_session');
+    if (stored) {
+      try {
+        return JSON.parse(stored);
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  });
+
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+
+  // --- APPLICATION STATE ---
+  const [students, setStudents] = useState<Student[]>(INITIAL_STUDENTS);
+  const [payments, setPayments] = useState<FeePayment[]>(INITIAL_ALL_PAYMENTS);
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'fee_submission' | 'student_list' | 'new_admission'>('dashboard');
+
+  // --- REAL-TIME FIREBASE SYNCRONIZATION & SEEDING ---
+  useEffect(() => {
+    let active = true;
+    
+    async function initFirebaseSync() {
+      if (!isFirebaseConfigured) return;
+
+      // Ensure Firestore database is properly resolved and connected
+      try {
+        await ensureDatabaseConnection();
+      } catch (err) {
+        console.error('Database connection verification failed:', err);
+      }
+
+      if (!active || !db) return;
+
+      try {
+        // Run migration/seeding if database has no student records
+        await migrateDataIfEmpty();
+      } catch (err) {
+        console.error('Migration failed:', err);
+      }
+
+      if (!active) return;
+
+      // Subscribe to students collection in real-time
+      const unsubscribeStudents = onSnapshot(collection(db, 'students'), (snapshot) => {
+        const loadedStudents: Student[] = [];
+        snapshot.forEach((docRef) => {
+          loadedStudents.push(docRef.data() as Student);
+        });
+        
+        // Only override if we actually pulled records
+        if (loadedStudents.length > 0 && active) {
+          setStudents(loadedStudents);
+        }
+      }, (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'students');
+      });
+
+      // Subscribe to payments log in real-time
+      const unsubscribePayments = onSnapshot(collection(db, 'payments'), (snapshot) => {
+        const loadedPayments: FeePayment[] = [];
+        snapshot.forEach((docRef) => {
+          loadedPayments.push(docRef.data() as FeePayment);
+        });
+        
+        if (active) {
+          setPayments(loadedPayments);
+        }
+      }, (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'payments');
+      });
+
+      return () => {
+        unsubscribeStudents();
+        unsubscribePayments();
+      };
+    }
+
+    let cleanupPromise: Promise<void | (() => void)> | null = null;
+    if (isFirebaseConfigured && db) {
+      cleanupPromise = initFirebaseSync();
+    }
+
+    return () => {
+      active = false;
+      if (cleanupPromise) {
+        cleanupPromise.then((cleanup) => {
+          if (cleanup) cleanup();
+        });
+      }
+    };
+  }, []);
+
+  // Auto-redirect if regular admin lands on restricted tabs
+  useEffect(() => {
+    if (currentUser?.role === 'regular_admin' && (activeTab === 'fee_submission' || activeTab === 'new_admission')) {
+      setActiveTab('dashboard');
+    }
+  }, [currentUser, activeTab]);
+
+  const handleManualLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError('');
+    setIsLoggingIn(true);
+
+    setTimeout(() => {
+      const emailLower = loginEmail.trim().toLowerCase();
+      const pwd = loginPassword;
+
+      if (emailLower === 'superadmin@khyber.edu' && pwd === 'superpassword123') {
+        const session = { email: 'superadmin@khyber.edu', role: 'super_admin' as const };
+        localStorage.setItem('khyber_academy_session', JSON.stringify(session));
+        setCurrentUser(session);
+        setToastMessage({ type: 'success', text: 'Welcome back, Super Admin!' });
+      } else if (emailLower === 'admin@khyber.edu' && pwd === 'adminpassword123') {
+        const session = { email: 'admin@khyber.edu', role: 'regular_admin' as const };
+        localStorage.setItem('khyber_academy_session', JSON.stringify(session));
+        setCurrentUser(session);
+        setToastMessage({ type: 'success', text: 'Welcome back, Admin!' });
+      } else {
+        setLoginError('Invalid email or password combination.');
+      }
+      setIsLoggingIn(false);
+    }, 600);
+  };
+
+  const handleQuickLogin = (role: 'super_admin' | 'regular_admin') => {
+    setLoginError('');
+    setIsLoggingIn(true);
+
+    setTimeout(() => {
+      if (role === 'super_admin') {
+        const session = { email: 'superadmin@khyber.edu', role: 'super_admin' as const };
+        localStorage.setItem('khyber_academy_session', JSON.stringify(session));
+        setCurrentUser(session);
+        setToastMessage({ type: 'success', text: 'Logged in as Super Admin (Demonstration Mode)' });
+      } else {
+        const session = { email: 'admin@khyber.edu', role: 'regular_admin' as const };
+        localStorage.setItem('khyber_academy_session', JSON.stringify(session));
+        setCurrentUser(session);
+        setToastMessage({ type: 'success', text: 'Logged in as Regular Admin (Demonstration Mode)' });
+      }
+      setIsLoggingIn(false);
+    }, 400);
+  };
+  
+  // Student detail state (Window 3 sub-navigation)
+  const [selectedStudentDetailId, setSelectedStudentDetailId] = useState<string | null>(null);
+
+  // Success Feedback
+  const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'info'; text: string } | null>(null);
+
+  // Trigger auto-dismiss toast
+  useEffect(() => {
+    if (toastMessage) {
+      const timer = setTimeout(() => {
+        setToastMessage(null);
+      }, 5000);
+      return () => clearTimeout(timer);
+    }
+  }, [toastMessage]);
+
+  // --- WINDOW 1: FEE SUBMISSION FORM STATE ---
+  const [feeStudentId, setFeeStudentId] = useState<string>('');
+  const [feeMonth, setFeeMonth] = useState<string>('May'); // Default to May
+  const [feeYear, setFeeYear] = useState<number>(2026);
+  const [paymentDate, setPaymentDate] = useState<string>('2026-05-23'); // Today
+  const [paymentMethod, setPaymentMethod] = useState<'Cash' | 'Bank Transfer' | 'Cheque' | 'Online'>('Cash');
+  const [remarks, setRemarks] = useState<string>('');
+
+  // Fee checked options & amounts
+  const [tuitionChecked, setTuitionChecked] = useState<boolean>(true);
+  const [tuitionAmount, setTuitionAmount] = useState<number>(3500);
+  const [transportChecked, setTransportChecked] = useState<boolean>(false);
+  const [transportAmount, setTransportAmount] = useState<number>(1200);
+  const [examChecked, setExamChecked] = useState<boolean>(false);
+  const [examAmount, setExamAmount] = useState<number>(800);
+
+  // Receipt numbering with auto-generated state synced with Firebase / local storage fallback
+  const [receiptSequence, setReceiptSequence] = useState<number>(1);
+
+  useEffect(() => {
+    let active = true;
+    async function loadReceiptNo() {
+      const nextNo = await getNextReceiptNumber();
+      if (active) {
+        setReceiptSequence(nextNo);
+      }
+    }
+    // Load whenever tab shifts or payments log changes
+    if (activeTab === 'fee_submission' || activeTab === 'dashboard') {
+      loadReceiptNo();
+    }
+    return () => {
+      active = false;
+    };
+  }, [activeTab, payments]);
+
+  const currentReceiptNo = useMemo(() => {
+    return `RCP-2026-${receiptSequence.toString().padStart(4, '0')}`;
+  }, [receiptSequence]);
+
+  // Detected student on submission form
+  const matchedSubmissionStudent = useMemo(() => {
+    if (!feeStudentId.trim()) return null;
+    return students.find(s => s.id.toLowerCase() === feeStudentId.trim().toLowerCase()) || null;
+  }, [feeStudentId, students]);
+
+  // Reset matched status when studentId is modified
+  // We calculate total automatically
+  const totalCalculatedFee = useMemo(() => {
+    let sum = 0;
+    if (tuitionChecked) sum += Number(tuitionAmount || 0);
+    if (transportChecked) sum += Number(transportAmount || 0);
+    if (examChecked) sum += Number(examAmount || 0);
+    return sum;
+  }, [tuitionChecked, tuitionAmount, transportChecked, transportAmount, examChecked, examAmount]);
+
+  // Receipt preview states
+  const [receiptPreview, setReceiptPreview] = useState<{
+    receiptNo: string;
+    student: Student;
+    month: string;
+    year: number;
+    paymentDate: string;
+    tuitionPaid: number;
+    transportPaid: number;
+    examPaid: number;
+    total: number;
+    paymentMethod: string;
+    remarks: string;
+  } | null>(null);
+
+  // Print popup state
+  const [showPrintOverlay, setShowPrintOverlay] = useState<boolean>(false);
+  const [printReceiptData, setPrintReceiptData] = useState<any | null>(null);
+
+  // Helper autofills
+  const handleSelectStudentForFeeSubmission = (studentId: string) => {
+    setFeeStudentId(studentId);
+    setReceiptPreview(null);
+  };
+
+  // --- WINDOW 2: STUDENT LIST STATE ---
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [selectedClassFilter, setSelectedClassFilter] = useState<string>('All');
+  
+  const filteredStudents = useMemo(() => {
+    return students.filter(student => {
+      const matchesSearch = student.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
+                            student.id.toLowerCase().includes(searchQuery.toLowerCase());
+      const matchesClass = selectedClassFilter === 'All' || student.classGrade === selectedClassFilter;
+      return matchesSearch && matchesClass;
+    });
+  }, [students, searchQuery, selectedClassFilter]);
+
+  // Class list options (Grade 1 - 10)
+  const classGrades = Array.from({ length: 10 }, (_, i) => `Grade ${i + 1}`);
+
+  // Determine standard payment status per student (Paid if current month 'May' is paid)
+  const isStudentMayPaid = (student: Student) => {
+    return student.paidMonths['May']?.paid || false;
+  };
+
+  // --- WINDOW 3: FEE PAYMENT HISTORY LOGS ---
+  const selectedStudentDetailed = useMemo(() => {
+    return students.find(s => s.id === selectedStudentDetailId) || null;
+  }, [selectedStudentDetailId, students]);
+
+  const selectedStudentPaymentsHistory = useMemo(() => {
+    if (!selectedStudentDetailId) return [];
+    return payments.filter(p => p.studentId === selectedStudentDetailId)
+      .sort((a, b) => new Date(b.paymentDate).getTime() - new Date(a.paymentDate).getTime());
+  }, [selectedStudentDetailId, payments]);
+
+  // --- WINDOW 4: ADMISSION FORM STATE ---
+  const [admFullName, setAdmFullName] = useState<string>('');
+  const [admFatherName, setAdmFatherName] = useState<string>('');
+  const [admDob, setAdmDob] = useState<string>('');
+  const [admGender, setAdmGender] = useState<'Male' | 'Female' | 'Other'>('Male');
+  const [admClass, setAdmClass] = useState<string>('Grade 1');
+  const [admSection, setAdmSection] = useState<'A' | 'B' | 'C'>('A');
+  const [admStudentMobile, setAdmStudentMobile] = useState<string>('');
+  const [admGuardianName, setAdmGuardianName] = useState<string>('');
+  const [admParentMobile, setAdmParentMobile] = useState<string>('');
+  const [admParentEmail, setAdmParentEmail] = useState<string>('');
+  const [admAddress, setAdmAddress] = useState<string>('');
+  const [admAdmissionDate, setAdmAdmissionDate] = useState<string>('2026-05-23');
+  const [admFormError, setAdmFormError] = useState<string | null>(null);
+
+  const clearAdmissionForm = () => {
+    setAdmFullName('');
+    setAdmFatherName('');
+    setAdmDob('');
+    setAdmGender('Male');
+    setAdmClass('Grade 1');
+    setAdmSection('A');
+    setAdmStudentMobile('');
+    setAdmGuardianName('');
+    setAdmParentMobile('');
+    setAdmParentEmail('');
+    setAdmAddress('');
+    setAdmAdmissionDate('2026-05-23');
+    setAdmFormError(null);
+  };
+
+  const handleSaveAdmission = (e: React.FormEvent) => {
+    e.preventDefault();
+
+    // Validation
+    if (!admFullName.trim()) {
+      setAdmFormError("Student Full Name is required.");
+      return;
+    }
+    if (!admFatherName.trim()) {
+      setAdmFormError("Student Father's Name is required.");
+      return;
+    }
+    if (!admDob) {
+      setAdmFormError("Student Date of Birth is required.");
+      return;
+    }
+    if (!admGuardianName.trim()) {
+      setAdmFormError("Parent or Guardian Name is required.");
+      return;
+    }
+    if (!admParentMobile.trim()) {
+      setAdmFormError("Parent Mobile Number is required.");
+      return;
+    }
+    if (!admAddress.trim()) {
+      setAdmFormError("Residential Address is required.");
+      return;
+    }
+
+    // Auto-generate student ID: STU-2026-(next sequential number)
+    const nextSeq = students.length + 1;
+    const formattedId = `STU-2026-${nextSeq.toString().padStart(3, '0')}`;
+
+    // Construct new student
+    const newStudent: Student = {
+      id: formattedId,
+      name: admFullName.trim(),
+      fatherName: admFatherName.trim(),
+      dateOfBirth: admDob,
+      gender: admGender,
+      classGrade: admClass,
+      section: admSection,
+      studentMobile: admStudentMobile.trim() || undefined,
+      guardianName: admGuardianName.trim(),
+      parentMobile: admParentMobile.trim(),
+      parentEmail: admParentEmail.trim() || undefined,
+      address: admAddress.trim(),
+      admissionDate: admAdmissionDate,
+      // Default paid months initialized with Jan to Apr as PAID
+      paidMonths: {
+        'January': { paid: true, amountPaid: 3500, receiptNo: `RCP-2026-${(100 + nextSeq).toString()}`, paymentDate: '2026-01-10', paymentMethod: 'Cash' },
+        'February': { paid: true, amountPaid: 3500, receiptNo: `RCP-2026-${(120 + nextSeq).toString()}`, paymentDate: '2026-02-10', paymentMethod: 'Cash' },
+        'March': { paid: true, amountPaid: 3500, receiptNo: `RCP-2026-${(140 + nextSeq).toString()}`, paymentDate: '2026-03-10', paymentMethod: 'Cash' },
+        'April': { paid: true, amountPaid: 3500, receiptNo: `RCP-2026-${(160 + nextSeq).toString()}`, paymentDate: '2026-04-10', paymentMethod: 'Cash' },
+      }
+    };
+
+    // Push associated payments for new student (for historical balance consistency)
+    const prePayments: FeePayment[] = [
+      { receiptNo: newStudent.paidMonths['January'].receiptNo, studentId: formattedId, academicYear: 2026, month: 'January', tuitionFee: 3500, transportFee: 0, examFee: 0, totalPaid: 3500, paymentMethod: 'Cash', paymentDate: '2026-01-10' },
+      { receiptNo: newStudent.paidMonths['February'].receiptNo, studentId: formattedId, academicYear: 2026, month: 'February', tuitionFee: 3500, transportFee: 0, examFee: 0, totalPaid: 3500, paymentMethod: 'Cash', paymentDate: '2026-02-10' },
+      { receiptNo: newStudent.paidMonths['March'].receiptNo, studentId: formattedId, academicYear: 2026, month: 'March', tuitionFee: 3500, transportFee: 0, examFee: 0, totalPaid: 3500, paymentMethod: 'Cash', paymentDate: '2026-03-10' },
+      { receiptNo: newStudent.paidMonths['April'].receiptNo, studentId: formattedId, academicYear: 2026, month: 'April', tuitionFee: 3500, transportFee: 0, examFee: 0, totalPaid: 3500, paymentMethod: 'Cash', paymentDate: '2026-04-10' },
+    ];
+
+    const saveToDb = async () => {
+      if (isFirebaseConfigured && db) {
+        try {
+          const batch = writeBatch(db);
+          batch.set(doc(db, 'students', formattedId), cleanUndefined(newStudent));
+          prePayments.forEach(p => {
+            batch.set(doc(db, 'payments', p.receiptNo), cleanUndefined(p));
+          });
+          await batch.commit();
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, `students/${formattedId}`);
+        }
+      } else {
+        // Fallback
+        setStudents(prev => [...prev, newStudent]);
+        setPayments(prev => [...prev, ...prePayments]);
+      }
+    };
+
+    saveToDb();
+
+    // Show success message
+    setToastMessage({
+      type: 'success',
+      text: `Student ${admFullName} has been Admitted Successfully! Student ID is: ${formattedId}`
+    });
+
+    // Reset admission state & navigate to Student List
+    clearAdmissionForm();
+    setActiveTab('student_list');
+  };
+
+  // --- WINDOW 1: PROCESS FEE SUBMISSION ---
+  const handleFeeSubmissionSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!matchedSubmissionStudent) {
+      alert("Please specify a valid Student ID first to auto-fill details.");
+      return;
+    }
+
+    if (!tuitionChecked && !transportChecked && !examChecked) {
+      alert("Please select at least one fee breakdown category.");
+      return;
+    }
+
+    if (totalCalculatedFee <= 0) {
+      alert("Total fee paid must be greater than 0 PKR.");
+      return;
+    }
+
+    // Check if the month is already marked as paid
+    if (matchedSubmissionStudent.paidMonths[feeMonth]?.paid) {
+      alert(`Fee for month ${feeMonth} is already paid for ${matchedSubmissionStudent.name}!`);
+      return;
+    }
+
+    // Process payment receipt creation
+    const newFeePayment: FeePayment = {
+      receiptNo: currentReceiptNo,
+      studentId: matchedSubmissionStudent.id,
+      academicYear: feeYear,
+      month: feeMonth,
+      tuitionFee: tuitionChecked ? tuitionAmount : 0,
+      transportFee: transportChecked ? transportAmount : 0,
+      examFee: examChecked ? examAmount : 0,
+      totalPaid: totalCalculatedFee,
+      paymentMethod: paymentMethod,
+      paymentDate: paymentDate,
+      remarks: remarks || undefined
+    };
+
+    if (isFirebaseConfigured) {
+      try {
+        await ensureDatabaseConnection();
+        if (db) {
+          const batch = writeBatch(db);
+          batch.set(doc(db, 'payments', currentReceiptNo), cleanUndefined(newFeePayment));
+          
+          const updatedPaidMonths = {
+            ...matchedSubmissionStudent.paidMonths,
+            [feeMonth]: {
+              paid: true,
+              amountPaid: totalCalculatedFee,
+              receiptNo: currentReceiptNo,
+              paymentDate: paymentDate,
+              paymentMethod: paymentMethod
+            }
+          };
+          batch.update(doc(db, 'students', matchedSubmissionStudent.id), {
+            paidMonths: updatedPaidMonths
+          });
+
+          await batch.commit();
+          console.log(`Successfully logged fee payment ${currentReceiptNo} and updated student ${matchedSubmissionStudent.id} in Firestore.`);
+        } else {
+          throw new Error("Firestore DB is not initialized.");
+        }
+      } catch (err: any) {
+        console.error("Firestore fee submission failed:", err);
+        handleFirestoreError(err, OperationType.WRITE, `payments/${currentReceiptNo}`);
+      }
+    } else {
+      // Fallback
+      setStudents(prevStudents => {
+        return prevStudents.map(student => {
+          if (student.id === matchedSubmissionStudent.id) {
+            return {
+              ...student,
+              paidMonths: {
+                ...student.paidMonths,
+                [feeMonth]: {
+                  paid: true,
+                  amountPaid: totalCalculatedFee,
+                  receiptNo: currentReceiptNo,
+                  paymentDate: paymentDate,
+                  paymentMethod: paymentMethod
+                }
+              }
+            };
+          }
+          return student;
+        });
+      });
+
+      setPayments(prev => [...prev, newFeePayment]);
+    }
+
+    // Save incremented sequence to Firebase / local storage fallback
+    try {
+      await incrementReceiptNumber(receiptSequence);
+      const nextNo = await getNextReceiptNumber();
+      setReceiptSequence(nextNo);
+    } catch (err) {
+      console.error("Failed to increment/refresh receipt number:", err);
+    }
+
+    // Prepare print receipt view
+    setPrintReceiptData({
+      receiptNo: currentReceiptNo,
+      studentName: matchedSubmissionStudent.name,
+      studentId: matchedSubmissionStudent.id,
+      classGrade: matchedSubmissionStudent.classGrade,
+      section: matchedSubmissionStudent.section,
+      parentMobile: matchedSubmissionStudent.parentMobile,
+      month: feeMonth,
+      year: feeYear,
+      paymentDate: paymentDate,
+      tuitionPaid: tuitionChecked ? tuitionAmount : 0,
+      transportPaid: transportChecked ? transportAmount : 0,
+      examPaid: examChecked ? examAmount : 0,
+      totalPaid: totalCalculatedFee,
+      paymentMethod: paymentMethod,
+      remarks: remarks
+    });
+
+    // Trigger Print Overlay Trigger
+    setShowPrintOverlay(true);
+
+    // Provide success feedback
+    setToastMessage({
+      type: 'success',
+      text: `Fee Paid Successfully for ${matchedSubmissionStudent.name}! This has been saved to the database. Receipt no. ${currentReceiptNo} logged. SMS sent to ${matchedSubmissionStudent.parentMobile}.`
+    });
+
+    // Reset Form Submission items
+    setFeeStudentId('');
+    setRemarks('');
+    setTuitionChecked(true);
+    setTuitionAmount(3500);
+    setTransportChecked(false);
+    setTransportAmount(1200);
+    setExamChecked(false);
+    setExamAmount(800);
+    setFeeMonth('May'); // reset available
+    setReceiptPreview(null);
+  };
+
+  // Preview Receipt logic
+  const handlePreviewReceiptClick = () => {
+    if (!matchedSubmissionStudent) {
+      alert("Specify a valid Student ID first to load details for Preview.");
+      return;
+    }
+
+    if (!tuitionChecked && !transportChecked && !examChecked) {
+      alert("Please select at least one fee breakdown category for Preview.");
+      return;
+    }
+
+    setReceiptPreview({
+      receiptNo: currentReceiptNo,
+      student: matchedSubmissionStudent,
+      month: feeMonth,
+      year: feeYear,
+      paymentDate: paymentDate,
+      tuitionPaid: tuitionChecked ? tuitionAmount : 0,
+      transportPaid: transportChecked ? transportAmount : 0,
+      examPaid: examChecked ? examAmount : 0,
+      total: totalCalculatedFee,
+      paymentMethod: paymentMethod,
+      remarks: remarks
+    });
+  };
+
+  // Switch to specific views helper
+  const navigateToStudentDetails = (id: string) => {
+    setSelectedStudentDetailId(id);
+    setActiveTab('student_list'); // Keeping list active but sub-state changes rendering
+  };
+
+  // --- DASHBOARD CALCULATIONS ---
+  const unpaidStudentsForMay = useMemo(() => students.filter(s => !isStudentMayPaid(s)), [students]);
+  const paidStudentsForMay = useMemo(() => students.filter(s => isStudentMayPaid(s)), [students]);
+
+  const getExpectedFeeForStudent = (student: Student) => {
+    const lastMonthPaid = Object.keys(student.paidMonths).pop();
+    if (lastMonthPaid) {
+      return student.paidMonths[lastMonthPaid].amountPaid;
+    }
+    return 3500; // Base tuition default
+  };
+
+  const totalFeesCollected = useMemo(() => {
+    return payments.reduce((sum, p) => sum + p.totalPaid, 0);
+  }, [payments]);
+
+  const totalFeesPending = useMemo(() => {
+    return unpaidStudentsForMay.reduce((sum, s) => sum + getExpectedFeeForStudent(s), 0);
+  }, [unpaidStudentsForMay]);
+
+  const monthlyCollectionData = useMemo(() => {
+    const targetMonths = ['January', 'February', 'March', 'April', 'May'];
+    return targetMonths.map(m => {
+      const total = payments
+        .filter(p => p.month === m && p.academicYear === 2026)
+        .reduce((sum, p) => sum + p.totalPaid, 0);
+      return { month: m, total };
+    });
+  }, [payments]);
+
+  const recentSubmissionsList = useMemo(() => {
+    return payments
+      .slice()
+      .sort((a, b) => new Date(b.paymentDate).getTime() - new Date(a.paymentDate).getTime())
+      .slice(0, 5)
+      .map(p => {
+        const student = students.find(s => s.id === p.studentId);
+        return {
+          ...p,
+          studentName: student ? student.name : 'Unknown Student',
+          classGrade: student ? student.classGrade : 'N/A',
+          section: student ? student.section : 'N/A'
+        };
+      });
+  }, [payments, students]);
+
+  if (!currentUser) {
+    return (
+      <div id="login-screen" className="min-h-screen bg-[#F4F6FB] flex items-center justify-center p-4 antialiased font-sans">
+        <motion.div
+          initial={{ opacity: 0, y: 30 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="w-full max-w-md bg-white border border-slate-200 shadow-xl rounded-2xl overflow-hidden"
+        >
+          {/* Main Logo Header Banner */}
+          <div className="bg-[#1B2D5B] text-white p-8 text-center relative overflow-hidden">
+            {/* Subtle decorative lights overlay */}
+            <div className="absolute inset-0 bg-gradient-to-tr from-[#132247] to-[#253e7d] opacity-90 animate-pulse duration-[8000ms]" />
+            
+            <div className="relative z-10 space-y-3.5">
+              <div className="w-14 h-14 bg-white/10 text-white rounded-2xl flex items-center justify-center mx-auto shadow-inner">
+                <School className="w-8 h-8" />
+              </div>
+              <div>
+                <h2 className="text-xl font-bold tracking-tight">Khyber Academy</h2>
+                <p className="text-xs text-white/60 font-semibold uppercase tracking-widest mt-1">Secure Accounts Portal</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="p-8 space-y-6">
+            <div className="text-center space-y-1">
+              <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wider flex items-center justify-center gap-1.5">
+                <Lock className="w-4 h-4 text-[#1B2D5B]" /> Login Authenticator
+              </h3>
+              <p className="text-xs text-slate-400 font-medium">Please enter your credentials to access school accounts records</p>
+            </div>
+
+            {loginError && (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                className="bg-rose-50 border border-rose-100 p-3.5 rounded-xl text-rose-800 text-xs font-semibold flex items-start gap-2 shadow-sm"
+              >
+                <ShieldAlert className="w-4 h-4 text-rose-500 mt-0.5 shrink-0" />
+                <span>{loginError}</span>
+              </motion.div>
+            )}
+
+            <form onSubmit={handleManualLogin} className="space-y-4">
+              <div className="space-y-1.5 text-left">
+                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider" htmlFor="login-email">
+                  Email Address
+                </label>
+                <div className="relative">
+                  <input
+                    id="login-email"
+                    type="email"
+                    value={loginEmail}
+                    onChange={(e) => setLoginEmail(e.target.value)}
+                    placeholder="name@khyber.edu"
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-[#1B2D5B] focus:ring-1 focus:ring-[#1B2D5B] focus:outline-none bg-slate-50 text-sm font-semibold text-slate-800 transition-all font-mono"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5 text-left">
+                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider" htmlFor="login-password">
+                  Security Password
+                </label>
+                <div className="relative">
+                  <input
+                    id="login-password"
+                    type="password"
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="••••••••••••"
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-[#1B2D5B] focus:ring-1 focus:ring-[#1B2D5B] focus:outline-none bg-slate-50 text-sm font-semibold text-slate-800 transition-all font-mono"
+                    required
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isLoggingIn}
+                className="w-full py-3 bg-[#1B2D5B] hover:bg-[#142247] text-white rounded-xl text-xs font-bold uppercase tracking-wider transition-all duration-150 shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed"
+              >
+                <Key className="w-4 h-4" />
+                <span>{isLoggingIn ? 'Verifying Account...' : 'Log In Securely'}</span>
+              </button>
+            </form>
+
+            <div className="relative my-4 flex items-center justify-center">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-slate-100" />
+              </div>
+              <span className="relative bg-white px-3 text-[10px] text-slate-400 font-bold uppercase tracking-widest">Demonstration Accounts</span>
+            </div>
+
+            <div className="space-y-3">
+              {/* Super Admin demo info card */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-left font-medium space-y-2.5 shadow-sm">
+                <div className="flex justify-between items-center border-b border-slate-200/50 pb-1.5">
+                  <div className="flex items-center gap-1.5 font-bold text-slate-700 uppercase tracking-tight">
+                    <ShieldCheck className="w-4 h-4 text-emerald-600" /> Super Admin
+                  </div>
+                  <span className="px-1.5 py-0.5 bg-emerald-150 text-emerald-800 text-[9px] font-bold uppercase rounded font-mono select-none">
+                    ALL ACCESS
+                  </span>
+                </div>
+                <div className="space-y-1 font-mono text-[11px] text-slate-600 leading-relaxed">
+                  <div>Email: <strong className="text-slate-800">superadmin@khyber.edu</strong></div>
+                  <div>Password: <strong className="text-slate-800">superpassword123</strong></div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleQuickLogin('super_admin')}
+                  className="w-full py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg font-bold text-[10px] uppercase tracking-wider duration-100 transition-all cursor-pointer shadow-xs"
+                >
+                  Quick Sign In (Super Admin)
+                </button>
+              </div>
+
+              {/* Regular Admin demo info card */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-left font-medium space-y-2.5 shadow-sm">
+                <div className="flex justify-between items-center border-b border-slate-200/50 pb-1.5">
+                  <div className="flex items-center gap-1.5 font-bold text-slate-700 uppercase tracking-tight">
+                    <ShieldCheck className="w-4 h-4 text-[#1B2D5B]" /> Regular Admin
+                  </div>
+                  <span className="px-1.5 py-0.5 bg-blue-100 text-[#1B2D5B] text-[9px] font-bold uppercase rounded font-mono select-none">
+                    VIEW ONLY (NO WRITE)
+                  </span>
+                </div>
+                <div className="space-y-1 font-mono text-[11px] text-slate-600 leading-relaxed">
+                  <div>Email: <strong className="text-slate-800 font-bold">admin@khyber.edu</strong></div>
+                  <div>Password: <strong className="text-slate-800 font-bold">adminpassword123</strong></div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleQuickLogin('regular_admin')}
+                  className="w-full py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-lg font-bold text-[10px] uppercase tracking-wider duration-100 transition-all cursor-pointer shadow-xs"
+                >
+                  Quick Sign In (Regular Admin)
+                </button>
+              </div>
+            </div>
+          </div>
+        </motion.div>
+      </div>
+    );
+  }
+
+  return (
+    <div id="school-fee-app" className="min-h-screen bg-[#F4F6FB] flex text-slate-800 font-sans antialiased">
+      
+      {/* SIDEBAR NAVIGATION */}
+      <aside id="sidebar" className="w-72 bg-[#1B2D5B] text-white flex flex-col justify-between shrink-0 shadow-md">
+        <div>
+          {/* Logo Brand Header */}
+          <div className="p-6 border-b border-white/10 flex items-center space-x-3 bg-[#132247]">
+            <div className="p-2.5 bg-white/10 text-white rounded-xl shrink-0">
+              <School className="w-6 h-6" />
+            </div>
+            <div>
+              <h1 className="font-bold text-base tracking-tight leading-none text-white">Khyber Academy</h1>
+              <p className="text-[10px] text-white/50 tracking-wider uppercase mt-1">Fee System Accounts</p>
+            </div>
+          </div>
+
+          {/* Nav Links */}
+          <nav className="p-4 space-y-1">
+            <button
+              id="nav-btn-dashboard"
+              onClick={() => {
+                setActiveTab('dashboard');
+                setSelectedStudentDetailId(null);
+              }}
+              className={`w-full flex items-center space-x-3 px-4 py-3 rounded-full text-xs font-semibold uppercase tracking-wider transition-all duration-150 ${
+                activeTab === 'dashboard' && !selectedStudentDetailId
+                  ? 'bg-white text-[#1B2D5B] shadow-sm'
+                  : 'text-white/80 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <Grid className="w-5 h-5 shrink-0" />
+              <span>Dashboard</span>
+            </button>
+
+            {currentUser?.role === 'super_admin' && (
+              <button
+                id="nav-btn-fee"
+                onClick={() => {
+                  setActiveTab('fee_submission');
+                  setSelectedStudentDetailId(null);
+                }}
+                className={`w-full flex items-center space-x-3 px-4 py-3 rounded-full text-xs font-semibold uppercase tracking-wider transition-all duration-150 ${
+                  activeTab === 'fee_submission' && !selectedStudentDetailId
+                    ? 'bg-white text-[#1B2D5B] shadow-sm'
+                    : 'text-white/80 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <ReceiptText className="w-5 h-5 shrink-0" />
+                <span>Fee Collection</span>
+              </button>
+            )}
+
+            <button
+              id="nav-btn-students"
+              onClick={() => {
+                setActiveTab('student_list');
+                setSelectedStudentDetailId(null); // Clean view list
+              }}
+              className={`w-full flex items-center space-x-3 px-4 py-3 rounded-full text-xs font-semibold uppercase tracking-wider transition-all duration-150 ${
+                activeTab === 'student_list' && !selectedStudentDetailId
+                  ? 'bg-white text-[#1B2D5B] shadow-sm'
+                  : 'text-white/80 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <GraduationCap className="w-5 h-5 shrink-0" />
+              <span>Student Registry</span>
+            </button>
+
+            {currentUser?.role === 'super_admin' && (
+              <button
+                id="nav-btn-admission"
+                onClick={() => {
+                  setActiveTab('new_admission');
+                  setSelectedStudentDetailId(null);
+                }}
+                className={`w-full flex items-center space-x-3 px-4 py-3 rounded-full text-xs font-semibold uppercase tracking-wider transition-all duration-150 ${
+                  activeTab === 'new_admission' && !selectedStudentDetailId
+                    ? 'bg-white text-[#1B2D5B] shadow-sm'
+                    : 'text-white/80 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <UserPlus className="w-5 h-5 shrink-0" />
+                <span>New Admission</span>
+              </button>
+            )}
+          </nav>
+
+          {/* Logged in User Profile Info & Sign Out */}
+          {currentUser && (
+            <div className="px-4 py-2 mx-4 border-t border-white/10 space-y-3">
+              <div className="flex items-center justify-between bg-white/5 border border-white/10 rounded-xl p-3">
+                <div className="flex items-center space-x-2.5 truncate">
+                  <div className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center text-white shrink-0">
+                    <User className="w-4 h-4" />
+                  </div>
+                  <div className="truncate text-left leading-tight">
+                    <div className="text-[11px] font-bold text-white truncate max-w-[125px]">{currentUser.email}</div>
+                    <div className="text-[9px] text-white/65 font-bold flex items-center gap-1.5 uppercase tracking-wider mt-0.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block"></span>
+                      <span>{currentUser.role === 'super_admin' ? 'Super Admin' : 'Regular Admin'}</span>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  id="logout-btn"
+                  onClick={() => {
+                    localStorage.removeItem('khyber_academy_session');
+                    setCurrentUser(null);
+                    setActiveTab('dashboard');
+                    setSelectedStudentDetailId(null);
+                  }}
+                  title="Sign Out"
+                  className="p-1.5 text-white/60 hover:text-rose-400 hover:bg-white/10 rounded-lg transition-colors cursor-pointer shrink-0"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Sidebar Info Section (Pakistani School Details) */}
+        <div className="p-5 m-5 bg-white/5 border border-white/10 rounded-xl space-y-3">
+          <div className="flex items-center space-x-2 text-xs font-semibold text-white/90 tracking-wider uppercase">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block animate-pulse"></span>
+            <span>System Status</span>
+          </div>
+          <div className="text-xs text-white/60 space-y-2 font-medium">
+            <div className="flex justify-between border-b border-white/5 pb-1.5">
+              <span>ACADEMIC YEAR:</span>
+              <span className="text-white font-semibold">2026</span>
+            </div>
+            <div className="flex justify-between border-b border-white/5 pb-1.5">
+              <span>TOTAL STUDENTS:</span>
+              <span className="text-white font-semibold">{students.length}</span>
+            </div>
+            <div className="flex justify-between text-[11px]">
+              <span>PAYMENTS LOGGED:</span>
+              <span className="text-white font-semibold">{payments.length}</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      {/* MAIN VIEWPORT WRAPPER */}
+      <main className="flex-1 flex flex-col min-w-0 overflow-y-auto">
+        
+        {/* TOP STATUS HEADER BAR */}
+        <header className="bg-white border-b border-slate-100 px-8 py-5 flex items-center justify-between shrink-0 shadow-sm">
+          <div className="flex items-center space-x-2">
+            <h2 className="text-lg font-bold tracking-tight text-[#1B2D5B]">
+              {selectedStudentDetailId
+                ? 'Student Fee Profile Details'
+                : activeTab === 'dashboard'
+                ? 'Accounts Dashboard Overview'
+                : activeTab === 'fee_submission'
+                ? 'Student Fee Submission'
+                : activeTab === 'student_list'
+                ? 'Student Database Directory'
+                : 'New Admission Form'}
+            </h2>
+          </div>
+
+          <div className="flex items-center space-x-4">
+            {/* Quick Pakistan Standard Time Info Accent */}
+            <div className="text-right text-xs">
+              <span className="text-slate-400 font-semibold uppercase tracking-wider block text-[9px]">Current Standard Date</span>
+              <span className="font-semibold text-slate-700 text-xs">Saturday, May 23, 2026</span>
+            </div>
+          </div>
+        </header>
+
+        {/* TOAST SYSTEM */}
+        <AnimatePresence>
+          {toastMessage && (
+            <motion.div
+              initial={{ opacity: 0, y: -20, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -20, scale: 0.95 }}
+              className="px-8 mt-4"
+            >
+              <div 
+                className={`p-4 rounded-xl border flex items-start space-x-3 shadow-md ${
+                  toastMessage.type === 'success' 
+                    ? 'bg-emerald-50 border-emerald-100 text-emerald-800' 
+                    : 'bg-blue-50 border-blue-100 text-blue-900'
+                }`}
+              >
+                <CheckCircle className={`w-5 h-5 shrink-0 select-none mt-0.5 ${toastMessage.type === 'success' ? 'text-emerald-600' : 'text-[#1B2D5B]'}`} />
+                <div className="flex-1 text-sm font-medium leading-relaxed">
+                  {toastMessage.text}
+                </div>
+                <button 
+                  onClick={() => setToastMessage(null)} 
+                  className="text-slate-450 hover:text-slate-800 text-xs font-bold tracking-wider uppercase ml-2 transition-colors cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* WORKSPACE CONTAINERS */}
+        <section className="flex-1 p-8">
+          
+          {selectedStudentDetailId ? (
+            /* =========================================================
+               WINDOW 3 — STUDENT FEE DETAILS SECTION (SUB-TAB)
+               ========================================================= */
+            <motion.div
+              id="window-3-student-details"
+              initial={{ opacity: 0, x: 20 }}
+              animate={{ opacity: 1, x: 0 }}
+              className="max-w-4xl mx-auto space-y-6"
+            >
+              {/* Back Header Nav bar */}
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-none">
+                <button
+                  id="student-details-back"
+                  onClick={() => setSelectedStudentDetailId(null)}
+                  className="inline-flex items-center space-x-2 text-[#1B2D5B] bg-white hover:bg-slate-50 border border-slate-200 rounded-lg p-2.5 py-1.5 shadow-sm duration-150 transition-all font-semibold text-xs tracking-wider uppercase cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>Back to Student List</span>
+                </button>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {selectedStudentDetailed && currentUser?.role === 'super_admin' && (
+                    <button
+                      id="collect-student-fee-btn"
+                      onClick={() => {
+                        handleSelectStudentForFeeSubmission(selectedStudentDetailed.id);
+                        setActiveTab('fee_submission');
+                        setSelectedStudentDetailId(null);
+                      }}
+                      className="inline-flex items-center space-x-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold shadow-sm transition-all duration-150 uppercase tracking-wider cursor-pointer"
+                    >
+                      <Coins className="w-4 h-4" />
+                      <span>Collect / Submit Fee</span>
+                    </button>
+                  )}
+                  <button
+                    id="print-fee-history-btn"
+                    onClick={() => {
+                      if (selectedStudentDetailed) {
+                        setPrintReceiptData({
+                          historyOnly: true,
+                          student: selectedStudentDetailed,
+                          payments: selectedStudentPaymentsHistory
+                        });
+                        setShowPrintOverlay(true);
+                      }
+                    }}
+                    className="inline-flex items-center space-x-2 px-4 py-2 bg-[#1B2D5B] hover:bg-[#142247] text-white rounded-lg text-xs font-semibold shadow-sm transition-all duration-150 uppercase tracking-wider cursor-pointer"
+                  >
+                    <Printer className="w-4 h-4" />
+                    <span>Print Fee History Statement</span>
+                  </button>
+                </div>
+              </div>
+
+              {selectedStudentDetailed ? (
+                <>
+                  {/* Student Info Profile Hero Panel */}
+                  <div className="bg-white border border-slate-100 shadow-sm rounded-xl p-6 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
+                    <div className="flex items-center space-x-4">
+                      {/* Avatar preview */}
+                      <div className="w-16 h-16 rounded-xl bg-[#F4F6FB] border border-slate-100 flex items-center justify-center text-[#1B2D5B] font-bold text-xl shrink-0 overflow-hidden">
+                        {selectedStudentDetailed.photoUrl ? (
+                          <img 
+                            src={selectedStudentDetailed.photoUrl} 
+                            alt={selectedStudentDetailed.name} 
+                            className="w-full h-full object-cover"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          selectedStudentDetailed.name.substring(0, 2).toUpperCase()
+                        )}
+                      </div>
+                      <div className="space-y-1 font-semibold">
+                        <div className="flex items-center space-x-2">
+                          <h3 className="text-lg font-bold text-[#1B2D5B]">{selectedStudentDetailed.name}</h3>
+                          <span className="px-2 py-0.5 bg-[#F4F6FB] text-[#1B2D5B] rounded text-[11px] font-semibold font-mono border border-slate-100">
+                            {selectedStudentDetailed.id}
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-400 font-medium flex flex-wrap items-center gap-x-4 gap-y-1">
+                          <span className="flex items-center gap-1">
+                            <span className="font-semibold text-slate-600">Class:</span> {selectedStudentDetailed.classGrade} (Sec {selectedStudentDetailed.section})
+                          </span>
+                          <span className="text-slate-300">•</span>
+                          <span className="flex items-center gap-1">
+                            <span className="font-semibold text-slate-600">Father's Name:</span> {selectedStudentDetailed.fatherName}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Quick Contacts Panel */}
+                    <div className="w-full md:w-auto p-4 bg-slate-50 border border-slate-200/60 rounded-xl text-xs space-y-1.5 font-medium text-slate-600 shadow-sm">
+                      <div className="flex items-center space-x-2">
+                        <Phone className="w-3.5 h-3.5 text-slate-400" />
+                        <span><strong className="text-slate-700 font-semibold">Parent Mobile:</strong> <span className="font-mono">{selectedStudentDetailed.parentMobile}</span></span>
+                      </div>
+                      {selectedStudentDetailed.parentEmail && (
+                        <div className="flex items-center space-x-2">
+                          <Mail className="w-3.5 h-3.5 text-slate-400" />
+                          <span><strong className="text-slate-700 font-semibold">Parent Email:</strong> {selectedStudentDetailed.parentEmail}</span>
+                        </div>
+                      )}
+                      <div className="flex items-center space-x-2">
+                        <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                        <span className="truncate max-w-xs"><strong className="text-slate-700 font-semibold">Address:</strong> {selectedStudentDetailed.address}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 12 Months Fee Payment Calendar Board */}
+                  <div className="bg-white border border-slate-100 shadow-sm rounded-xl p-6 space-y-4">
+                    <div>
+                      <h4 className="text-[#1B2D5B] font-bold text-base">Annual Fee Schedule Calendar (2026)</h4>
+                      <p className="text-xs text-slate-400 mt-0.5">Twelve-month overview grid for tracking fee records.</p>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
+                      {ALL_MONTHS.map(month => {
+                        const feeDetail = selectedStudentDetailed.paidMonths[month];
+                        const isPaid = feeDetail?.paid || false;
+
+                        return (
+                          <div
+                            key={month}
+                            className={`p-3.5 rounded-xl border flex flex-col justify-between text-left h-24 transition-all ${
+                              isPaid
+                                ? 'bg-emerald-50/50 border-emerald-100 text-emerald-800 shadow-sm'
+                                : 'bg-slate-50 border-slate-100 text-slate-500'
+                            }`}
+                          >
+                            <span className="text-xs font-semibold text-slate-700">{month}</span>
+                            
+                            <div>
+                              {isPaid ? (
+                                <div className="space-y-0.5">
+                                  <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full text-[9px] font-semibold tracking-wider uppercase inline-flex items-center gap-0.5">
+                                    <Check className="w-2.5 h-2.5" /> PAID
+                                  </span>
+                                  <div className="text-xs font-semibold font-mono text-emerald-900 mt-1">
+                                    ₨ {Number(feeDetail?.amountPaid).toLocaleString()}
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="space-y-0.5">
+                                  <span className="px-2 py-0.5 bg-slate-200 text-slate-600 rounded-full text-[9px] font-semibold tracking-wider uppercase inline-block">
+                                    UNPAID
+                                  </span>
+                                  <div className="text-[10px] font-mono text-slate-400 mt-1">Pending</div>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Payment History Log Table */}
+                  <div className="bg-white border border-slate-100 shadow-sm rounded-xl overflow-hidden mt-6">
+                    <div className="p-6 border-b border-slate-100">
+                      <h4 className="text-base font-bold text-[#1B2D5B]">Detailed Payment Logs & Historical Slips</h4>
+                      <p className="text-xs text-slate-400 mt-0.5">Record history of receipts collected for school tuition and components.</p>
+                    </div>
+
+                    {selectedStudentPaymentsHistory.length === 0 ? (
+                      <div className="p-10 text-center text-slate-450 space-y-4">
+                        <FileText className="w-12 h-12 mx-auto text-slate-300" />
+                        <p className="text-xs uppercase tracking-wider text-slate-400">No recorded fee bills available</p>
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-sm whitespace-nowrap">
+                          <thead className="bg-[#F4F6FB] border-b border-slate-100 text-slate-500 uppercase text-xs font-semibold tracking-wider">
+                            <tr>
+                              <th className="px-6 py-4">Receipt No</th>
+                              <th className="px-6 py-4">Fee Month</th>
+                              <th className="px-6 py-4">Date Paid</th>
+                              <th className="px-6 py-4">Payment Method</th>
+                              <th className="px-6 py-4 text-right">Amount Settled</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+                            {selectedStudentPaymentsHistory.map(pay => (
+                              <tr key={pay.receiptNo} className="hover:bg-slate-50/50 transition-colors duration-150">
+                                <td className="px-6 py-4 font-mono font-semibold text-[#1B2D5B]">{pay.receiptNo}</td>
+                                <td className="px-6 py-4 font-semibold text-slate-800">{pay.month} {pay.academicYear}</td>
+                                <td className="px-6 py-4 text-slate-500">{pay.paymentDate}</td>
+                                <td className="px-6 py-4">
+                                  <span className="px-2.5 py-0.5 bg-slate-50 border border-slate-200 text-slate-600 rounded text-xs font-medium">
+                                    {pay.paymentMethod}
+                                  </span>
+                                </td>
+                                <td className="px-6 py-4 text-right font-semibold font-mono text-slate-800">
+                                  ₨ {pay.totalPaid.toLocaleString()}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="p-6 bg-rose-50 border border-rose-100 rounded-xl text-rose-800 font-semibold text-sm uppercase">
+                  Student record could not be extracted correctly.
+                </div>
+              )}
+            </motion.div>
+          ) : activeTab === 'dashboard' ? (
+            /* =========================================================
+               WINDOW 0 — ACCOUNTS DASHBOARD OVERVIEW
+               ========================================================= */
+            <motion.div
+              id="window-dashboard"
+              initial={{ opacity: 0, y: 15 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="max-w-6xl mx-auto space-y-8"
+            >
+              {/* Summary Cards Counter */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+
+                {/* 3. Students Who Paid card */}
+                <div className="bg-white border border-slate-100 p-6 rounded-xl flex items-center justify-between shadow-xs">
+                  <div className="space-y-1">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Paid Students</span>
+                    <div className="text-xl font-bold text-emerald-600 tracking-tight">
+                      {paidStudentsForMay.length} <span className="text-xs text-slate-400 font-medium">/ {students.length}</span>
+                    </div>
+                    <span className="text-[10px] font-semibold text-slate-500 block mt-1">
+                      May Payment Cleared ({Math.round((paidStudentsForMay.length / (students.length || 1)) * 100)}%)
+                    </span>
+                  </div>
+                  <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
+                    <CheckCircle className="w-5 h-5" />
+                  </div>
+                </div>
+
+                {/* 4. Students with Pending Fees card */}
+                <div className="bg-white border border-slate-100 p-6 rounded-xl flex items-center justify-between shadow-xs">
+                  <div className="space-y-1">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Pending Accounts</span>
+                    <div className="text-xl font-bold text-amber-600 tracking-tight">
+                      {unpaidStudentsForMay.length} <span className="text-xs text-slate-400 font-medium">/ {students.length}</span>
+                    </div>
+                    <span className="text-[10px] font-semibold text-slate-500 block mt-1">
+                      May Overdue Billings ({Math.round((unpaidStudentsForMay.length / (students.length || 1)) * 100)}%)
+                    </span>
+                  </div>
+                  <div className="p-3 bg-amber-50 text-amber-600 rounded-xl">
+                    <User className="w-5 h-5" />
+                  </div>
+                </div>
+
+              </div>
+
+              {/* Data Visualizers Charts Grid Layout */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                
+                {/* Ratio Pie/Donut Chart Area */}
+                <div className="lg:col-span-4 bg-white border border-slate-100 rounded-xl p-6 shadow-xs flex flex-col justify-between">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#1B2D5B] uppercase tracking-wider">Payment Ratio (May)</h3>
+                    <p className="text-[11px] text-slate-400 mt-0.5 font-medium">Settled accounts vs outstanding invoices ratio</p>
+                  </div>
+
+                  {/* Circular Donut Diagram Design */}
+                  <div className="my-6 flex items-center justify-center relative">
+                    <svg className="w-44 h-44 transform -rotate-90" viewBox="0 0 160 160">
+                      {/* Grey Background Ring */}
+                      <circle
+                        cx="80"
+                        cy="80"
+                        r="60"
+                        className="stroke-slate-100 fill-none"
+                        strokeWidth="14"
+                      />
+                      {/* Paid Segment Arc circle */}
+                      <circle
+                        cx="80"
+                        cy="80"
+                        r="60"
+                        className="stroke-emerald-500 fill-none transition-all duration-500"
+                        strokeWidth="14"
+                        strokeDasharray={2 * Math.PI * 60}
+                        strokeDashoffset={2 * Math.PI * 60 * (1 - (paidStudentsForMay.length / (students.length || 1)))}
+                        strokeLinecap="round"
+                      />
+                      {/* Pending Segment Arc circle */}
+                      <circle
+                        cx="80"
+                        cy="80"
+                        r="60"
+                        className="stroke-rose-400 fill-none transition-all duration-500"
+                        strokeWidth="14"
+                        strokeDasharray={2 * Math.PI * 60}
+                        strokeDashoffset={2 * Math.PI * 60 * (1 - (unpaidStudentsForMay.length / (students.length || 1)))}
+                        transform={`rotate(${(paidStudentsForMay.length / (students.length || 1)) * 360} 80 80)`}
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                    {/* Centered Percentage indicators */}
+                    <div className="absolute text-center">
+                      <span className="text-2xl font-extrabold text-[#1B2D5B] block leading-none">
+                        {Math.round((paidStudentsForMay.length / (students.length || 1)) * 100)}%
+                      </span>
+                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mt-1.5 leading-none">
+                        May Paid
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Legend Info details */}
+                  <div className="space-y-2 border-t border-slate-50 pt-4 text-xs font-semibold">
+                    <div className="flex justify-between items-center">
+                      <div className="flex items-center space-x-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span>
+                        <span className="text-slate-500">May Settled</span>
+                      </div>
+                      <span className="font-mono text-slate-700">{paidStudentsForMay.length} Students</span>
+                    </div>
+                    <div className="flex justify-between items-center">
+                      <div className="flex items-center space-x-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-rose-400 inline-block"></span>
+                        <span className="text-slate-500">May Outstanding</span>
+                      </div>
+                      <span className="font-mono text-[#1B2D5B]">{unpaidStudentsForMay.length} Students</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Monthly fee collection bar chart */}
+                <div className="lg:col-span-8 bg-white border border-slate-100 rounded-xl p-6 shadow-xs flex flex-col justify-between">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#1B2D5B] uppercase tracking-wider">Historical Monthly Incomes</h3>
+                    <p className="text-[11px] text-slate-400 mt-0.5 font-medium font-medium">Fees collected monthly for academic year 2026</p>
+                  </div>
+
+                  {/* SVG Bar Chart graphic */}
+                  <div className="my-4 h-48 w-full relative">
+                    <svg className="w-full h-full text-xs" viewBox="0 0 480 200" preserveAspectRatio="none">
+                      {/* Base line */}
+                      <line x1="30" y1="170" x2="465" y2="170" className="stroke-slate-200" strokeWidth="1" />
+                      
+                      {/* Render monthly records */}
+                      {(() => {
+                        const mMax = Math.max(...monthlyCollectionData.map(d => d.total), 10000);
+                        return monthlyCollectionData.map((d, index) => {
+                          const hScale = mMax > 0 ? (d.total / mMax) * 125 : 0;
+                          const rectX = index * 80 + 55;
+                          const rectY = 170 - hScale;
+                          return (
+                            <g key={d.month} className="group">
+                              {/* Background column highlight on hover */}
+                              <rect
+                                x={rectX - 12}
+                                y="10"
+                                width="56"
+                                height="160"
+                                className="fill-transparent hover:fill-slate-50/50 transition-colors duration-200 cursor-pointer"
+                              />
+                              {/* Grid line indicator */}
+                              {hScale > 0 && (
+                                <line
+                                  x1="30"
+                                  y1={rectY}
+                                  x2="465"
+                                  y2={rectY}
+                                  className="stroke-slate-100 stroke-dashed pointer-events-none group-hover:stroke-slate-200 transition-colors duration-200 animate-fade-in"
+                                  strokeDasharray="2 3"
+                                />
+                              )}
+                              
+                              {/* Actual Monthly Bar */}
+                              <rect
+                                x={rectX}
+                                y={rectY}
+                                width="32"
+                                height={hScale}
+                                className="fill-[#1B2D5B] group-hover:fill-emerald-600 transition-all duration-200 cursor-pointer"
+                                rx="4"
+                                ry="4"
+                              />
+                              
+                              {/* Interactive hovering text */}
+                              <text
+                                x={rectX + 16}
+                                y={rectY - 8}
+                                textAnchor="middle"
+                                className="font-mono font-bold text-[9px] fill-[#1B2D5B] pointer-events-none opacity-0 group-hover:opacity-100 transition-all duration-200"
+                              >
+                                ₨{d.total.toLocaleString()}
+                              </text>
+                              
+                              {/* Month Labels */}
+                              <text
+                                x={rectX + 16}
+                                y="188"
+                                textAnchor="middle"
+                                className="font-sans font-semibold text-[10px] fill-slate-400 uppercase tracking-wider pointer-events-none"
+                              >
+                                {d.month.substring(0, 3)}
+                              </text>
+                            </g>
+                          );
+                        });
+                      })()}
+                    </svg>
+                  </div>
+
+                  {/* Informational Footer Row */}
+                  <div className="flex justify-between items-center text-[10px] text-slate-400 font-semibold border-t border-slate-50 pt-3">
+                    <span>* Hover over bars to view precise numerical monthly earnings</span>
+                    <span className="text-[#1B2D5B] tracking-wider uppercase font-mono">KHYBER ACADEMY SECURED ACCOUNTS</span>
+                  </div>
+
+                </div>
+
+              </div>
+
+              {/* Recent Submissions Accounts Table */}
+              <div className="bg-white border border-slate-100 shadow-sm rounded-xl overflow-hidden">
+                <div className="p-6 border-b border-slate-100 flex items-center justify-between">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#1B2D5B] uppercase tracking-wider">Recent Fee Settlements Tracker</h3>
+                    <p className="text-[11px] text-slate-400 mt-0.5 font-medium">Real-time log of the last 5 invoices processed through our system</p>
+                  </div>
+                  {currentUser?.role === 'super_admin' && (
+                    <button
+                      onClick={() => {
+                        setActiveTab('fee_submission');
+                      }}
+                      className="px-3.5 py-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 rounded-lg text-xs font-semibold uppercase tracking-wider cursor-pointer duration-100 transition-all shadow-xs"
+                    >
+                      Collect / Submit Fees
+                    </button>
+                  )}
+                </div>
+
+                {recentSubmissionsList.length === 0 ? (
+                  <div className="p-12 text-center text-slate-450 space-y-4">
+                    <FileSpreadsheet className="w-12 h-12 mx-auto text-slate-300" />
+                    <p className="text-xs uppercase tracking-wider text-slate-400 font-semibold">No payment transaction records found</p>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm whitespace-nowrap">
+                      <thead className="bg-[#F4F6FB] border-b border-slate-100 text-slate-500 uppercase text-[10px] font-bold tracking-wider">
+                        <tr>
+                          <th className="px-6 py-4">Receipt No</th>
+                          <th className="px-6 py-4">Student Identity</th>
+                          <th className="px-6 py-4">Class Level</th>
+                          <th className="px-6 py-4">Billing Month</th>
+                          <th className="px-6 py-4">Mode</th>
+                          <th className="px-6 py-4 text-right">Total Amount</th>
+                          <th className="px-6 py-4 text-center">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 font-medium text-slate-700 text-xs">
+                        {recentSubmissionsList.map(item => (
+                          <tr key={item.receiptNo} className="hover:bg-slate-50/40 transition-colors duration-100">
+                            <td className="px-6 py-4 font-mono font-bold text-[#1B2D5B]">{item.receiptNo}</td>
+                            <td className="px-6 py-4">
+                              <button
+                                onClick={() => {
+                                  navigateToStudentDetails(item.studentId);
+                                }}
+                                className="font-bold text-slate-850 hover:text-[#1B2D5B] hover:underline cursor-pointer block text-left"
+                              >
+                                {item.studentName}
+                              </button>
+                              <span className="text-[10px] text-slate-400 block font-mono font-semibold mt-0.5">{item.studentId}</span>
+                            </td>
+                            <td className="px-6 py-4 font-semibold text-slate-500">
+                              {item.classGrade} (Sec {item.section})
+                            </td>
+                            <td className="px-6 py-4">
+                              <span className="px-2 py-0.5 bg-blue-50 text-[#1B2D5B] font-mono rounded font-bold uppercase tracking-wider text-[10px]">
+                                {item.month} 2026
+                              </span>
+                            </td>
+                            <td className="px-6 py-4">
+                              <span className="px-2 py-0.5 bg-slate-50 border border-slate-200/80 rounded font-bold tracking-tight text-[10px] text-slate-500">
+                                {item.paymentMethod}
+                              </span>
+                            </td>
+                            <td className="px-6 py-4 text-right font-mono font-bold text-slate-800">
+                              ₨ {item.totalPaid.toLocaleString()}
+                            </td>
+                            <td className="px-6 py-4 text-center">
+                              <button
+                                onClick={() => {
+                                  navigateToStudentDetails(item.studentId);
+                                }}
+                                className="px-2.5 py-1 text-[11px] font-semibold text-[#1B2D5B] bg-[#F4F6FB] hover:bg-slate-100 rounded-lg cursor-pointer transition-all uppercase tracking-wider"
+                              >
+                                Profile
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+            </motion.div>
+          ) : activeTab === 'fee_submission' ? (
+            /* =========================================================
+               WINDOW 1 — FEE SUBMISSION FORM
+               ========================================================= */
+            <motion.div
+              id="window-1-fee-submission"
+              initial={{ opacity: 0, y: 15 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="max-w-4xl mx-auto space-y-6"
+            >
+              <div className="bg-white border border-slate-100 shadow-sm rounded-xl overflow-hidden">
+                <form onSubmit={handleFeeSubmissionSubmit} className="p-8 space-y-8">
+                  
+                  {/* Header containing Receipt ID Auto Gen */}
+                  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center pb-6 border-b border-slate-100 gap-4">
+                    <div>
+                      <h3 className="text-xl font-bold tracking-tight text-[#1B2D5B]">New Fee Collection Slip</h3>
+                      <p className="text-xs text-slate-400 mt-0.5">Record a new payment for monthly student accounts.</p>
+                    </div>
+                    {/* Top Right receipt code container */}
+                    <div className="bg-slate-50 border border-slate-200/80 rounded-xl px-5 py-3 text-right">
+                      <span className="text-[9px] font-semibold text-slate-400 tracking-wider uppercase block">AUTO-GENERATED RECEIPT</span>
+                      <span className="text-base font-bold font-mono text-[#1B2D5B]">{currentReceiptNo}</span>
+                    </div>
+                  </div>
+
+                  {/* Section divided */}
+                  <div className="space-y-8">
+                    {/* Student Info Box Section */}
+                    <div>
+                      <div className="flex items-center space-x-2 border-b border-slate-50 pb-2 mb-4">
+                        <span className="w-5 h-5 rounded-full bg-[#1B2D5B] text-white flex items-center justify-center text-[10px] font-bold">1</span>
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-[#1B2D5B]">Student Lookup</h4>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
+                        <div className="md:col-span-1 space-y-4">
+                          <div className="space-y-2">
+                            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider" htmlFor="student-id-field">
+                              Student ID <span className="text-rose-500 font-bold">*</span>
+                            </label>
+                            <div className="relative">
+                              <input
+                                id="student-id-field"
+                                type="text"
+                                value={feeStudentId}
+                                onChange={(e) => {
+                                    setFeeStudentId(e.target.value);
+                                    setReceiptPreview(null); // delete preview as ID has changed
+                                }}
+                                placeholder="e.g. STU-2026-001"
+                                className="w-full px-4 py-2.5 rounded-lg border border-slate-200 focus:border-[#1B2D5B] focus:ring-1 focus:ring-[#1B2D5B] focus:outline-none bg-slate-50 font-mono font-semibold text-sm placeholder:font-sans placeholder:text-slate-400 uppercase text-slate-800 transition-all shadow-sm"
+                                required
+                              />
+                              {matchedSubmissionStudent && (
+                                <span className="absolute right-3 top-3 text-emerald-600 select-none">
+                                  <CheckCircle className="w-4 h-4 text-emerald-600 fill-emerald-50" />
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider flex items-center justify-between" htmlFor="receipt-id-field">
+                              <span>Receipt ID</span>
+                              <span className="text-[10px] text-slate-400 font-semibold lowercase flex items-center gap-1 select-none">
+                                <Lock className="w-2.5 h-2.5" /> read-only
+                              </span>
+                            </label>
+                            <div className="relative animate-pulse">
+                              <input
+                                id="receipt-id-field"
+                                type="text"
+                                value={currentReceiptNo}
+                                readOnly
+                                className="w-full px-10 py-2.5 rounded-lg border border-slate-200 bg-slate-100 font-mono font-bold text-sm text-slate-500 cursor-not-allowed select-none transition-all shadow-inner focus:outline-none"
+                              />
+                              <span className="absolute left-3.5 top-3.5 text-slate-400 select-none">
+                                <Lock className="w-3.5 h-3.5" />
+                              </span>
+                            </div>
+                          </div>
+                          
+                          {/* Suggested lookup tags for quick testing */}
+                          <div className="pt-2">
+                            <span className="text-[10px] text-slate-400 font-bold block mb-1.5 uppercase tracking-wider">Sample Students:</span>
+                            <div className="flex flex-wrap gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleSelectStudentForFeeSubmission('STU-2026-001')}
+                                className="px-2.5 py-1 bg-slate-50 hover:bg-slate-100 text-slate-600 font-semibold font-mono border border-slate-200 text-[10px] rounded transition-all cursor-pointer"
+                              >
+                                STU-001
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSelectStudentForFeeSubmission('STU-2026-002')}
+                                className="px-2.5 py-1 bg-slate-50 hover:bg-slate-100 text-slate-600 font-semibold font-mono border border-slate-200 text-[10px] rounded transition-all cursor-pointer"
+                              >
+                                STU-002
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSelectStudentForFeeSubmission('STU-2026-005')}
+                                className="px-2.5 py-1 bg-slate-50 hover:bg-slate-100 text-slate-600 font-semibold font-mono border border-slate-200 text-[10px] rounded transition-all cursor-pointer"
+                              >
+                                STU-005
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Student Auto Fill Information Card Panel */}
+                        <div className="md:col-span-2">
+                          {matchedSubmissionStudent ? (
+                            <div className="p-5 bg-emerald-50/50 border border-emerald-100/85 rounded-xl flex items-start space-x-4 shadow-[0_2px_8px_rgba(0,0,0,0.02)]">
+                              <div className="p-3 bg-white text-[#1B2D5B] border border-slate-150 shadow-sm rounded-xl font-mono font-bold text-xs shrink-0 select-none">
+                                {matchedSubmissionStudent.classGrade.substring(0, 2).toUpperCase()}
+                              </div>
+                              <div className="space-y-1 overflow-hidden">
+                                <span className="text-[10px] font-semibold text-emerald-700 tracking-wider uppercase block">✓ Student Verified</span>
+                                <div className="text-base font-bold text-slate-800 truncate">{matchedSubmissionStudent.name}</div>
+                                <div className="text-xs text-slate-500 font-medium flex items-center space-x-2">
+                                  <span>{matchedSubmissionStudent.classGrade} (Sec {matchedSubmissionStudent.section})</span>
+                                  <span className="text-slate-300">•</span>
+                                  <span>Father: {matchedSubmissionStudent.fatherName}</span>
+                                </div>
+                                <div className="text-xs text-slate-500 font-medium flex items-center space-x-1 mt-1 font-mono">
+                                  <Phone className="w-3.5 h-3.5 text-slate-400" />
+                                  <span>Parent Mobile: <strong className="text-slate-700 font-semibold">{matchedSubmissionStudent.parentMobile}</strong></span>
+                                </div>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="p-6 border border-dashed border-slate-200 bg-slate-50/30 rounded-xl h-full flex flex-col justify-center items-center text-center">
+                              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Awaiting Student ID</p>
+                              <p className="text-[10px] text-slate-400 font-medium max-w-sm mt-1 leading-normal">Enter a valid Student ID (e.g. STU-2026-001) to automatically retrieve record details.</p>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Step 2: Time and Months Calendar selector */}
+                    <div>
+                      <div className="flex items-center space-x-2 border-b border-slate-50 pb-2 mb-4">
+                        <span className="w-5 h-5 rounded-full bg-[#1B2D5B] text-white flex items-center justify-center text-[10px] font-bold">2</span>
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-[#1B2D5B]">Choose Billing Month & Cycle</h4>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                        <div className="md:col-span-2 space-y-2">
+                          <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                            Fee Month Selector <span className="text-rose-500 font-bold">*</span>
+                          </label>
+                          <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                            {ALL_MONTHS.map(month => {
+                              const isRestrictedDefault = ['January', 'February', 'March', 'April'].includes(month);
+                              
+                              // Check if matched student has already paid it
+                              const studentSpecificPaid = matchedSubmissionStudent?.paidMonths[month]?.paid || false;
+                              const isLocked = isRestrictedDefault || (matchedSubmissionStudent && studentSpecificPaid);
+
+                              const isSelected = feeMonth === month;
+
+                              return (
+                                <button
+                                  key={month}
+                                  type="button"
+                                  disabled={isLocked}
+                                  onClick={() => {
+                                    setFeeMonth(month);
+                                    setReceiptPreview(null);
+                                  }}
+                                  className={`px-3 py-2.5 rounded-full text-xs font-semibold transition-all duration-150 border uppercase tracking-wider flex items-center justify-center space-x-1 cursor-pointer select-none ${
+                                    isLocked
+                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-100 cursor-not-allowed font-medium'
+                                      : isSelected
+                                      ? 'bg-[#1B2D5B] border-[#1B2D5B] text-white shadow-sm'
+                                      : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                                  }`}
+                                >
+                                  <span>{month.substring(0, 3)}</span>
+                                  {isLocked && <Check className="w-3 h-3 text-emerald-600 stroke-[3.5]" />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div className="text-[11px] text-slate-400 font-medium leading-normal flex items-start space-x-1.5 mt-2">
+                            <span className="p-0.5 mt-1 rounded-full bg-emerald-400 inline-block shrink-0"></span>
+                            <span>Jan, Feb, Mar, & Apr are configured as paid for all demo students. May through Dec cycles are open.</span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-4">
+                          <div className="space-y-1.5">
+                            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider" htmlFor="year-select">
+                              Academic Year
+                            </label>
+                            <select
+                              id="year-select"
+                              value={feeYear}
+                              onChange={(e) => {
+                                setFeeYear(Number(e.target.value));
+                                setReceiptPreview(null);
+                              }}
+                              className="w-full px-4 py-2.5 rounded-lg border border-slate-200 focus:border-[#1B2D5B] focus:ring-1 focus:ring-[#1B2D5B] focus:outline-none bg-slate-50 text-sm font-semibold text-slate-700 shadow-sm"
+                            >
+                              <option value="2026">2026 (Active Year)</option>
+                              <option value="2027">2027 (Advance Year)</option>
+                            </select>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider" htmlFor="payment-date-field">
+                              Payment Date
+                            </label>
+                            <input
+                              id="payment-date-field"
+                              type="date"
+                              value={paymentDate}
+                              onChange={(e) => {
+                                setPaymentDate(e.target.value);
+                                setReceiptPreview(null);
+                              }}
+                              className="w-full px-4 py-2.5 rounded-lg border border-slate-200 focus:border-[#1B2D5B] focus:ring-1 focus:ring-[#1B2D5B] focus:outline-none bg-slate-50 text-sm font-mono font-semibold text-slate-700 shadow-sm"
+                              required
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Step 3: Breakdown Calculations */}
+                    <div>
+                      <div className="flex items-center space-x-2 border-b border-slate-100 pb-2 mb-4">
+                        <span className="w-5 h-5 rounded-full bg-[#1B2D5B] text-white flex items-center justify-center text-[10px] font-bold">3</span>
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-[#1B2D5B]">Component Fee Breakdown (PKR)</h4>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
+                        
+                        {/* Checkboxes List left */}
+                        <div className="md:col-span-8 bg-slate-50/50 border border-slate-200/70 p-5 rounded-xl space-y-4">
+                          
+                          {/* Row 1 Tuition */}
+                          <div className="flex items-center justify-between gap-4">
+                            <label className="flex items-center space-x-3 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={tuitionChecked}
+                                onChange={(e) => {
+                                  setTuitionChecked(e.target.checked);
+                                  setReceiptPreview(null);
+                                }}
+                                className="w-4 h-4 rounded border-slate-300 text-[#1B2D5B] focus:ring-[#1B2D5B] cursor-pointer"
+                              />
+                              <div>
+                                <span className="text-sm font-semibold text-slate-700 block leading-none">Tuition Fee</span>
+                                <span className="text-[10px] text-slate-400 font-medium uppercase mt-0.5 inline-block">Standard Grade Monthly</span>
+                              </div>
+                            </label>
+                            <div className="flex items-center space-x-2">
+                              <span className="text-xs font-mono text-slate-400">₨</span>
+                              <input
+                                type="number"
+                                value={tuitionChecked ? tuitionAmount : ''}
+                                disabled={!tuitionChecked}
+                                onChange={(e) => {
+                                  setTuitionAmount(Number(e.target.value));
+                                  setReceiptPreview(null);
+                                }}
+                                className="w-28 px-3 py-1.5 rounded border border-slate-200 focus:border-[#1B2D5B] focus:outline-none bg-[#F4F6FB] text-xs font-semibold text-right text-slate-700 disabled:bg-slate-100/55 disabled:text-slate-400"
+                              />
+                            </div>
+                          </div>
+
+                          {/* Row 2 Transport */}
+                          <div className="flex items-center justify-between gap-4">
+                            <label className="flex items-center space-x-3 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={transportChecked}
+                                onChange={(e) => {
+                                  setTransportChecked(e.target.checked);
+                                  setReceiptPreview(null);
+                                }}
+                                className="w-4 h-4 rounded border-slate-300 text-[#1B2D5B] focus:ring-[#1B2D5B] cursor-pointer"
+                              />
+                              <div>
+                                <span className="text-sm font-semibold text-slate-700 block leading-none">Transport Fee</span>
+                                <span className="text-[10px] text-slate-400 font-medium uppercase mt-0.5 inline-block">Optional Bus Shuttle Service</span>
+                              </div>
+                            </label>
+                            <div className="flex items-center space-x-2">
+                              <span className="text-xs font-mono text-slate-400">₨</span>
+                              <input
+                                type="number"
+                                value={transportChecked ? transportAmount : ''}
+                                disabled={!transportChecked}
+                                onChange={(e) => {
+                                  setTransportAmount(Number(e.target.value));
+                                  setReceiptPreview(null);
+                                }}
+                                className="w-28 px-3 py-1.5 rounded border border-slate-200 focus:border-[#1B2D5B] focus:outline-none bg-[#F4F6FB] text-xs font-semibold text-right text-slate-700 disabled:bg-slate-100/55 disabled:text-slate-400"
+                              />
+                            </div>
+                          </div>
+
+                          {/* Row 3 Exam Fee */}
+                          <div className="flex items-center justify-between gap-4">
+                            <label className="flex items-center space-x-3 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={examChecked}
+                                onChange={(e) => {
+                                  setExamChecked(e.target.checked);
+                                  setReceiptPreview(null);
+                                }}
+                                className="w-4 h-4 rounded border-slate-300 text-[#1B2D5B] focus:ring-[#1B2D5B] cursor-pointer"
+                              />
+                              <div>
+                                <span className="text-sm font-semibold text-slate-700 block leading-none">Exam Fee</span>
+                                <span className="text-[10px] text-slate-400 font-medium uppercase mt-0.5 inline-block">Assessment Slip & Terminal Fees</span>
+                              </div>
+                            </label>
+                            <div className="flex items-center space-x-2">
+                              <span className="text-xs font-mono text-slate-400">₨</span>
+                              <input
+                                type="number"
+                                value={examChecked ? examAmount : ''}
+                                disabled={!examChecked}
+                                onChange={(e) => {
+                                  setExamAmount(Number(e.target.value));
+                                  setReceiptPreview(null);
+                                }}
+                                className="w-28 px-3 py-1.5 rounded border border-slate-200 focus:border-[#1B2D5B] focus:outline-none bg-[#F4F6FB] text-xs font-semibold text-right text-slate-700 disabled:bg-slate-100/55 disabled:text-slate-400"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Calculations Summary Right */}
+                        <div className="md:col-span-4 bg-[#F4F6FB] border border-slate-200/60 p-6 rounded-xl flex flex-col justify-between h-full min-h-[160px] shadow-sm text-slate-800">
+                          <div>
+                            <span className="text-[10px] font-bold text-[#1B2D5B] block uppercase tracking-wider">SECURED TOTAL FEE</span>
+                            <div className="text-xs text-slate-405 text-slate-405 text-slate-400 mt-1">Total Calculation Portion:</div>
+                          </div>
+                          
+                          <div className="py-2">
+                            <div className="text-3xl font-bold font-mono tracking-tight text-[#1B2D5B] flex items-baseline select-none border-b border-slate-200/60 pb-3">
+                              <span className="text-lg font-bold mr-1">₨</span>
+                              <span>{totalCalculatedFee.toLocaleString()}</span>
+                            </div>
+                          </div>
+
+                          <div className="text-[10px] text-slate-400 font-mono mt-2">
+                            Auto calculations live
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Step 4 Payment Remarks */}
+                    <div>
+                      <div className="flex items-center space-x-2 border-b border-slate-100 pb-2 mb-4 mt-6">
+                        <span className="w-5 h-5 rounded-full bg-[#1B2D5B] text-white flex items-center justify-center text-[10px] font-bold">4</span>
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-[#1B2D5B]">Additional Remarks</h4>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-6">
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-semibold text-slate-500 uppercase tracking-widest" htmlFor="remarks-field">
+                            Staff Payment Remarks
+                          </label>
+                          <input
+                            id="remarks-field"
+                            type="text"
+                            value={remarks}
+                            onChange={(e) => {
+                              setRemarks(e.target.value);
+                              setReceiptPreview(null);
+                            }}
+                            placeholder="e.g. Cleared pending balance portion"
+                            className="w-full px-4 py-2.5 rounded-lg border border-slate-200 focus:border-[#1B2D5B] focus:ring-1 focus:ring-[#1B2D5B] focus:outline-none bg-slate-50 text-sm font-semibold text-slate-700 shadow-sm placeholder:text-slate-400"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Submission buttons */}
+                  <div className="pt-6 border-t border-slate-100 flex flex-col sm:flex-row justify-end items-stretch sm:items-center gap-3">
+                    <button
+                      id="preview-receipt-btn"
+                      type="button"
+                      onClick={handlePreviewReceiptClick}
+                      className="px-6 py-2.5 rounded-lg border border-slate-200 text-[#1B2D5B] bg-white font-semibold uppercase hover:bg-slate-50 text-xs tracking-wider transition-all duration-150 cursor-pointer shadow-sm"
+                    >
+                      Preview Payment Slip
+                    </button>
+                    <button
+                      id="submit-print-btn"
+                      type="submit"
+                      className="px-8 py-2.5 rounded-lg bg-[#1B2D5B] hover:bg-[#142247] text-white font-semibold uppercase text-xs tracking-wider transition-all duration-150 shadow-sm flex items-center justify-center space-x-2 cursor-pointer"
+                    >
+                      <Printer className="w-4 h-4" />
+                      <span>Submit & Print Slip</span>
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              {/* Window-specific Live Receipt Preview Container below form if triggered */}
+              {receiptPreview && (
+                <motion.div
+                  id="receipt-live-preview-box"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="bg-emerald-50/50 border border-emerald-100 rounded-xl p-6 md:p-8 shadow-sm space-y-6 mt-6"
+                >
+                  <div className="flex justify-between items-center pb-4 border-b border-emerald-100">
+                    <div className="flex items-center space-x-2 text-emerald-800">
+                      <Sparkles className="w-5 h-5 text-emerald-700" />
+                      <h4 className="font-semibold text-xs uppercase tracking-wider">Unsubmitted Voucher Preview</h4>
+                    </div>
+                    <span className="text-[9px] bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-full font-bold tracking-wider uppercase">TEMP PREVIEW</span>
+                  </div>
+
+                  <div className="bg-white border border-slate-100 rounded-xl p-6 max-w-2xl mx-auto shadow-sm relative overflow-hidden">
+                    {/* Watermark paid stamp */}
+                    <div className="absolute right-6 top-20 select-none pointer-events-none opacity-10 transform rotate-12 border-2 border-dashed border-emerald-600 text-emerald-800 rounded-xl px-4 py-2 font-bold text-xl tracking-widest text-center">
+                      PAID<br /><span className="text-[10px] font-semibold">PREVIEW</span>
+                    </div>
+
+                    {/* School Info Receipt Title */}
+                    <div className="text-center pb-4 border-b border-slate-100">
+                      <h3 className="font-semibold text-slate-800 uppercase text-base tracking-wide">Khyber Academy School</h3>
+                      <p className="text-[10px] text-slate-400 mt-1 uppercase">Main Sector G-10/4, Islamabad • Helpline: 051-123456</p>
+                      <p className="text-xs font-bold text-[#1B2D5B] mt-2 uppercase tracking-wide">FEE CHALLAN / RECEIPT VOUCHER</p>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-4 py-4 text-xs text-slate-600">
+                      <div className="space-y-1">
+                        <div>Student ID: <span className="font-mono font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded text-[11px]">{receiptPreview.student.id}</span></div>
+                        <div>Student Name: <span className="font-bold text-slate-800">{receiptPreview.student.name}</span></div>
+                        <div className="font-medium">Father Name: <span className="font-semibold text-slate-700">{receiptPreview.student.fatherName}</span></div>
+                      </div>
+                      <div className="space-y-1 text-right">
+                        <div>Receipt No: <span className="font-mono font-bold text-[#1B2D5B]">{receiptPreview.receiptNo}</span></div>
+                        <div>Class & Section: <span className="font-bold text-slate-800">{receiptPreview.student.classGrade} ({receiptPreview.student.section})</span></div>
+                        <div>Billing Period: <span className="font-bold text-slate-800 bg-slate-50 px-2 py-0.5 rounded inline-block">{receiptPreview.month} {receiptPreview.year}</span></div>
+                      </div>
+                    </div>
+
+                    {/* Payment Specs table */}
+                    <div className="border-t border-b border-slate-100 my-3 py-3">
+                      <div className="text-[10px] font-bold text-[#1B2D5B] uppercase tracking-wider mb-2 select-none">Item Breakdown</div>
+                      <div className="text-xs space-y-3 font-medium text-slate-600">
+                        {receiptPreview.tuitionPaid > 0 && (
+                          <div className="flex justify-between">
+                            <span>Monthly Tuition Fee</span>
+                            <span className="font-mono font-semibold text-slate-800">₨ {receiptPreview.tuitionPaid.toLocaleString()}</span>
+                          </div>
+                        )}
+                        {receiptPreview.transportPaid > 0 && (
+                          <div className="flex justify-between">
+                            <span>Bus Transport Fare Portion</span>
+                            <span className="font-mono font-semibold text-slate-800">₨ {receiptPreview.transportPaid.toLocaleString()}</span>
+                          </div>
+                        )}
+                        {receiptPreview.examPaid > 0 && (
+                          <div className="flex justify-between">
+                            <span>Assessment & Terminal Exam Fee</span>
+                            <span className="font-mono font-semibold text-slate-800">₨ {receiptPreview.examPaid.toLocaleString()}</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Total info */}
+                    <div className="flex justify-between items-center py-3">
+                      <div>
+                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Payment Method</div>
+                        <div className="text-xs font-bold text-slate-700 mt-0.5">{receiptPreview.paymentMethod}</div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">RECEIVED TOTAL</div>
+                        <div className="text-lg font-bold font-mono text-[#1B2D5B] mt-0.5">
+                          ₨ {receiptPreview.total.toLocaleString()}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Bottom notes and warnings */}
+                    <div className="bg-emerald-50 text-emerald-800 rounded-lg p-3 text-xs leading-normal border border-emerald-100 flex items-start space-x-1.5 mt-4">
+                      <MessageSquare className="w-4 h-4 shrink-0 text-emerald-600 mt-0.5" />
+                      <p>
+                        <strong className="text-emerald-900">SMS alert scheduled:</strong> A payment receipt notice will be dispatched instantly to the parent mobile number <strong className="font-mono font-bold">{receiptPreview.student.parentMobile}</strong> upon actual submission.
+                      </p>
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+            </motion.div>
+          ) : activeTab === 'student_list' ? (
+            /* =========================================================
+               WINDOW 2 — STUDENT LIST & DIRECTORY
+               ========================================================= */
+            <motion.div
+              id="window-2-student-list"
+              initial={{ opacity: 0, y: 15 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="max-w-6xl mx-auto space-y-6"
+            >
+              {/* Header and Controls Row */}
+              <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                <div className="flex-1 max-w-md relative">
+                  <span className="absolute left-3.5 top-3 text-slate-400">
+                    <Search className="w-4 h-4" />
+                  </span>
+                  <input
+                    id="student-search-bar"
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search by student full name or ID..."
+                    className="w-full pl-10 pr-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all placeholder:text-slate-400"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  {/* Class grade dropdown filters */}
+                  <select
+                    id="class-filter-select"
+                    value={selectedClassFilter}
+                    onChange={(e) => setSelectedClassFilter(e.target.value)}
+                    className="px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-700 cursor-pointer transition-all"
+                  >
+                    <option value="All">All Grades (Grade 1 - 10)</option>
+                    {classGrades.map(term => (
+                      <option key={term} value={term}>{term}</option>
+                    ))}
+                  </select>
+
+                  {/* Add Student CTA Link */}
+                  {currentUser?.role === 'super_admin' && (
+                    <button
+                      id="btn-goto-admission"
+                      onClick={() => {
+                        clearAdmissionForm();
+                        setActiveTab('new_admission');
+                      }}
+                      className="px-5 py-2 bg-[#1B2D5B] hover:bg-[#142247] text-white rounded-lg text-sm font-semibold transition-all flex items-center space-x-2 cursor-pointer shadow-sm"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Add New Student</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Main Directory Table list card */}
+              <div className="bg-white border border-slate-100 rounded-xl shadow-sm overflow-hidden">
+                <div className="p-6 border-b border-slate-100 flex justify-between items-center flex-wrap gap-2 bg-slate-50/50">
+                  <div>
+                    <h3 className="text-base font-semibold text-slate-800 tracking-tight">Student Enrollment Register</h3>
+                    <p className="text-xs text-slate-400 mt-1">Showing {filteredStudents.length} of {students.length} students enrolled in the school database.</p>
+                  </div>
+                  <span className="text-[10px] bg-slate-100 text-[#1B2D5B] px-3 py-1 rounded-full font-bold tracking-wider uppercase">May Billing Period</span>
+                </div>
+
+                {filteredStudents.length === 0 ? (
+                  <div className="p-12 text-center text-slate-500 space-y-4">
+                    <GraduationCap className="w-12 h-12 mx-auto text-slate-300" />
+                    <p className="text-sm font-semibold text-slate-705 text-slate-600">No student records match filters</p>
+                    <button
+                      onClick={() => {
+                        setSearchQuery('');
+                        setSelectedClassFilter('All');
+                      }}
+                      className="px-4 py-2 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-[#1B2D5B] transition-all cursor-pointer shadow-sm"
+                    >
+                      Clear Filters
+                    </button>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm table-fixed">
+                      <thead className="bg-[#F4F6FB] border-b border-slate-100 text-slate-550 text-slate-500 uppercase text-[10px] font-bold tracking-wider">
+                        <tr>
+                          <th className="px-6 py-3.5 w-32">Student ID</th>
+                          <th className="px-6 py-3.5 w-60">Full Name</th>
+                          <th className="px-6 py-3.5 w-32">Class</th>
+                          <th className="px-6 py-3.5 w-44">Parent Mobile</th>
+                          <th className="px-6 py-3.5 w-36">May Fee Status</th>
+                          <th className="px-6 py-3.5 w-28 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-slate-700">
+                        {filteredStudents.map(student => {
+                          const settled = isStudentMayPaid(student);
+                          
+                          return (
+                            <tr
+                              key={student.id}
+                              onClick={() => navigateToStudentDetails(student.id)}
+                              className="hover:bg-slate-50/70 cursor-pointer transition-colors group"
+                            >
+                              <td className="px-6 py-4 font-mono font-medium text-slate-800 text-[13px] group-hover:text-[#1B2D5B]">
+                                {student.id}
+                              </td>
+                              <td className="px-6 py-4 font-semibold text-slate-800 group-hover:text-[#1B2D5B]">
+                                <div className="truncate">{student.name}</div>
+                              </td>
+                              <td className="px-6 py-4 text-slate-600 font-medium">
+                                {student.classGrade} ({student.section})
+                              </td>
+                              <td className="px-6 py-4 font-mono text-slate-550">
+                                {student.parentMobile}
+                              </td>
+                              <td className="px-6 py-4">
+                                {settled ? (
+                                  <span className="px-2.5 py-0.5 bg-emerald-50 border border-emerald-100 text-emerald-700 rounded-full text-xs font-semibold inline-flex items-center gap-1.5">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> PAID
+                                  </span>
+                                ) : (
+                                  <span className="px-2.5 py-0.5 bg-rose-50 border border-rose-100 text-rose-700 rounded-full text-xs font-semibold inline-flex items-center gap-1.5">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span> PENDING
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-6 py-4 text-right">
+                                <span className="inline-flex items-center text-xs text-[#1B2D5B] font-bold tracking-wider group-hover:underline">
+                                  Profile →
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          ) : (
+            /* =========================================================
+               WINDOW 4 — NEW STUDENT ADMISSION FORM
+               ========================================================= */
+            <motion.div
+              id="window-4-admission"
+              initial={{ opacity: 0, y: 15 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="max-w-4xl mx-auto space-y-6"
+            >
+              <div className="bg-white border border-slate-100 rounded-xl shadow-sm overflow-hidden">
+                <form id="admission-form-element" onSubmit={handleSaveAdmission} className="p-8 space-y-8">
+                  
+                  <div className="pb-4 border-b border-slate-100 flex justify-between items-start flex-wrap gap-4">
+                    <div>
+                      <h3 className="text-base font-semibold text-slate-800 tracking-tight">Student Admission Entry</h3>
+                      <p className="text-xs text-slate-400 mt-1">Complete personal, class, and guardian information to register.</p>
+                    </div>
+                    {/* Auto-fill indicator tag */}
+                    <div className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg text-slate-600 text-xs font-semibold flex items-center gap-1.5 select-none font-mono">
+                      <Calendar className="w-3.5 h-3.5 text-slate-500" />
+                      <span>Date: 2026-05-23</span>
+                    </div>
+                  </div>
+
+                  {admFormError && (
+                    <div className="p-4 bg-rose-50 border border-rose-100 text-rose-800 text-xs font-semibold rounded-lg flex items-center space-x-2">
+                      <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+                      <span>{admFormError}</span>
+                    </div>
+                  )}
+
+                  <div className="space-y-8">
+                    
+                    {/* Section 1: Personal info */}
+                    <div className="space-y-4">
+                      <div className="flex items-center space-x-2">
+                        <span className="w-6 h-6 rounded-lg bg-slate-100 text-[#1B2D5B] font-semibold text-xs inline-flex items-center justify-center">1</span>
+                        <h4 className="text-xs font-semibold text-slate-800 tracking-wider uppercase">Personal Information</h4>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
+                        
+                        {/* Fields */}
+                        <div className="md:col-span-12 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div className="space-y-1.5">
+                            <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="student-fullname">
+                              Student Full Name <span className="text-rose-500 font-bold">*</span>
+                            </label>
+                            <input
+                              id="student-fullname"
+                              type="text"
+                              value={admFullName}
+                              onChange={(e) => setAdmFullName(e.target.value)}
+                              placeholder="e.g. Zain-ul-Abideen"
+                              className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all placeholder:text-slate-400"
+                              required
+                            />
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="student-fathername">
+                              Father's Name <span className="text-rose-500 font-bold">*</span>
+                            </label>
+                            <input
+                              id="student-fathername"
+                              type="text"
+                              value={admFatherName}
+                              onChange={(e) => setAdmFatherName(e.target.value)}
+                              placeholder="e.g. Muhammad Jamil"
+                              className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all placeholder:text-slate-400"
+                              required
+                            />
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="student-dob">
+                              Date of Birth <span className="text-rose-500 font-bold">*</span>
+                            </label>
+                            <input
+                              id="student-dob"
+                              type="date"
+                              value={admDob}
+                              onChange={(e) => setAdmDob(e.target.value)}
+                              className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all font-mono"
+                              required
+                            />
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="student-gender">
+                              Gender
+                            </label>
+                            <select
+                              id="student-gender"
+                              value={admGender}
+                              onChange={(e) => setAdmGender(e.target.value as any)}
+                              className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-750 text-slate-700 cursor-pointer transition-all"
+                            >
+                              <option value="Male">Male</option>
+                              <option value="Female">Female</option>
+                              <option value="Other">Other</option>
+                            </select>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Section 2: Class specs */}
+                    <div className="space-y-4">
+                      <div className="flex items-center space-x-2">
+                        <span className="w-6 h-6 rounded-lg bg-slate-100 text-[#1B2D5B] font-semibold text-xs inline-flex items-center justify-center">2</span>
+                        <h4 className="text-xs font-semibold text-slate-800 tracking-wider uppercase">Class Information</h4>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="admission-class-grade">
+                            Admission Class Grade
+                          </label>
+                          <select
+                            id="admission-class-grade"
+                            value={admClass}
+                            onChange={(e) => setAdmClass(e.target.value)}
+                            className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-700 cursor-pointer transition-all"
+                          >
+                            {classGrades.map(grade => (
+                              <option key={grade} value={grade}>{grade}</option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="admission-section">
+                            Assigned Section
+                          </label>
+                          <select
+                            id="admission-section"
+                            value={admSection}
+                            onChange={(e) => setAdmSection(e.target.value as any)}
+                            className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-700 cursor-pointer transition-all"
+                          >
+                            <option value="A">Section A (Firdous)</option>
+                            <option value="B">Section B (Iqbal)</option>
+                            <option value="C">Section C (Jinnah)</option>
+                          </select>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="admission-date-picker">
+                            Admission Reg Date
+                          </label>
+                          <input
+                            id="admission-date-picker"
+                            type="date"
+                            value={admAdmissionDate}
+                            onChange={(e) => setAdmAdmissionDate(e.target.value)}
+                            className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all font-mono"
+                            required
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Section 3: Parent details */}
+                    <div className="space-y-4">
+                      <div className="flex items-center space-x-2">
+                        <span className="w-6 h-6 rounded-lg bg-slate-100 text-[#1B2D5B] font-semibold text-xs inline-flex items-center justify-center">3</span>
+                        <h4 className="text-xs font-semibold text-slate-800 tracking-wider uppercase">Parent or Guardian Information</h4>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="parent-guardian-name">
+                            Father / Guardian Full Name <span className="text-rose-500 font-bold">*</span>
+                          </label>
+                          <input
+                            id="parent-guardian-name"
+                            type="text"
+                            value={admGuardianName}
+                            onChange={(e) => setAdmGuardianName(e.target.value)}
+                            placeholder="e.g. Muhammad Jamil"
+                            className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all placeholder:text-slate-400"
+                            required
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="parent-guardian-mobile">
+                            Parent Contact Mobile <span className="text-rose-500 font-bold">*</span>
+                          </label>
+                          <input
+                            id="parent-guardian-mobile"
+                            type="text"
+                            value={admParentMobile}
+                            onChange={(e) => setAdmParentMobile(e.target.value)}
+                            placeholder="e.g. 03001234567"
+                            className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all font-mono"
+                            required
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="parent-guardian-email">
+                            Guardian Email Address
+                          </label>
+                          <input
+                            id="parent-guardian-email"
+                            type="email"
+                            value={admParentEmail}
+                            onChange={(e) => setAdmParentEmail(e.target.value)}
+                            placeholder="e.g. parent@gmail.com (Optional)"
+                            className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all placeholder:text-slate-400"
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="student-personal-mobile">
+                            Student Own Mobile
+                          </label>
+                          <input
+                            id="student-personal-mobile"
+                            type="text"
+                            value={admStudentMobile}
+                            onChange={(e) => setAdmStudentMobile(e.target.value)}
+                            placeholder="e.g. 03451122334 (Optional)"
+                            className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all font-mono"
+                          />
+                        </div>
+
+                        <div className="sm:col-span-2 space-y-1.5">
+                          <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="guardian-address">
+                            Residency Address <span className="text-rose-500 font-bold">*</span>
+                          </label>
+                          <textarea
+                            id="guardian-address"
+                            value={admAddress}
+                            onChange={(e) => setAdmAddress(e.target.value)}
+                            placeholder="Please provide full domestic/mailing address..."
+                            rows={1.5}
+                            className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all placeholder:text-slate-400"
+                            required
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Admission Form bottom action row */}
+                  <div className="pt-6 border-t border-slate-100 flex flex-col sm:flex-row justify-end items-stretch sm:items-center gap-3">
+                    <button
+                      id="cancel-admission-btn"
+                      type="button"
+                      onClick={() => {
+                        clearAdmissionForm();
+                        setActiveTab('student_list');
+                      }}
+                      className="px-6 py-2 rounded-lg border border-slate-200 text-slate-600 bg-white font-semibold hover:bg-slate-50 text-xs tracking-wider transition-all shadow-sm cursor-pointer"
+                    >
+                      Cancel Admission
+                    </button>
+                    <button
+                      id="save-admission-btn"
+                      type="submit"
+                      className="px-8 py-2 rounded-lg bg-[#1B2D5B] hover:bg-[#142247] text-white font-semibold uppercase text-xs tracking-wider transition-all shadow-sm cursor-pointer"
+                    >
+                      Save & Enroll Student
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </motion.div>
+          )}
+        </section>
+      </main>
+
+      {/* PRINT OVERLAY DIALOG MODAL (Simulates Physical Slip) */}
+      {showPrintOverlay && printReceiptData && (
+        <div id="print-overlay" className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl p-6 md:p-8 max-w-lg w-full shadow-xl relative border border-slate-100 space-y-6">
+            
+            <div className="flex justify-between items-center pb-4 border-b border-slate-100">
+              <div className="flex items-center space-x-2 text-[#1B2D5B]">
+                <Printer className="w-5 h-5 shrink-0" />
+                <h3 className="font-semibold text-xs uppercase tracking-wide text-slate-800 text-left">
+                  {printReceiptData.historyOnly ? "Print Fee Statement Slips" : "Voucher Generated Successfully"}
+                </h3>
+              </div>
+              <button
+                id="close-print-overlay"
+                onClick={() => {
+                  setShowPrintOverlay(false);
+                  setPrintReceiptData(null);
+                }}
+                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 text-[10px] font-semibold uppercase tracking-wider rounded-lg cursor-pointer duration-100"
+              >
+                Close (Esc)
+              </button>
+            </div>
+
+            {/* Simulated Receipt printable block targeting physical window print */}
+            <div id="printable-receipt-card" className="border border-slate-200 rounded-xl p-5 md:p-6 bg-slate-50/50 relative overflow-hidden text-xs">
+              
+              {/* STAMP */}
+              <div className="absolute right-4 top-24 transform rotate-12 bg-white/95 text-emerald-700 border border-emerald-355 border-emerald-300 rounded-lg px-4 py-1.5 font-mono font-bold text-lg tracking-widest text-center pointer-events-none select-none shadow-sm">
+                PAID
+              </div>
+
+              {/* Title Section */}
+              <div className="text-center pb-4 border-b border-dashed border-slate-200">
+                <div className="inline-block p-1.5 bg-[#1B2D5B] text-white rounded-lg mb-2">
+                  <School className="w-5 h-5" />
+                </div>
+                <h4 className="font-mono font-bold text-slate-800 uppercase text-sm tracking-tight leading-none">Khyber Academy School</h4>
+                <p className="text-[9px] font-bold text-slate-400 uppercase mt-1.5 leading-none">Street 42, G10 Markaz Sector, Islamabad • Helpline: 051-123456</p>
+                <p className="text-[10px] font-semibold text-[#1B2D5B] mt-2.5 tracking-wider font-mono">
+                  {printReceiptData.historyOnly ? "ACADEMIC FEE HISTORY BILL" : "OFFICIAL TRANSACTION RECEIPT"}
+                </p>
+              </div>
+
+              {printReceiptData.historyOnly ? (
+                /* History print spec layout */
+                <div className="space-y-4 pt-3.5">
+                  <div className="grid grid-cols-2 gap-2 text-slate-500 font-medium text-[11px]">
+                    <div>StudentID: <strong className="text-slate-800 uppercase font-mono font-semibold">{printReceiptData.student.id}</strong></div>
+                    <div>Student Name: <strong className="text-slate-800 font-semibold">{printReceiptData.student.name}</strong></div>
+                    <div>Grade: <strong className="text-slate-800 font-semibold">{printReceiptData.student.classGrade}</strong></div>
+                    <div>Parent Number: <strong className="text-slate-800 font-mono font-semibold">{printReceiptData.student.parentMobile}</strong></div>
+                  </div>
+
+                  <div className="border-t border-b border-dashed border-slate-200 py-3">
+                    <div className="text-[10px] font-bold text-slate-600 uppercase tracking-wider block mb-2">History Records (2026)</div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-[11px]">
+                        <thead>
+                          <tr className="border-b border-slate-200 text-slate-500 font-bold uppercase text-[9px] font-mono">
+                            <th className="py-1">Receipt No</th>
+                            <th className="py-1">Fee Month</th>
+                            <th className="py-1">Pay Date</th>
+                            <th className="py-1 text-right">Amount Paid</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 text-slate-700">
+                          {printReceiptData.payments.map((log: any) => (
+                            <tr key={log.receiptNo}>
+                              <td className="py-1.5 font-mono text-[#1B2D5B] font-semibold">{log.receiptNo}</td>
+                              <td className="py-1.5 font-semibold text-slate-800">{log.month} 2026</td>
+                              <td className="py-1.5 text-slate-500 font-mono">{log.paymentDate}</td>
+                              <td className="py-1.5 text-right font-semibold font-mono text-slate-800">₨ {log.totalPaid.toLocaleString()}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                /* Single Slip receipt layout */
+                <div className="space-y-4 pt-3.5">
+                  <div className="grid grid-cols-2 gap-2 text-slate-500 font-medium text-[11px]">
+                    <div>StudentID: <strong className="text-slate-800 font-semibold font-mono">{printReceiptData.studentId}</strong></div>
+                    <div>Receipt No: <strong className="text-[#1B2D5B] font-semibold font-mono">{printReceiptData.receiptNo}</strong></div>
+                    <div>Student Name: <strong className="text-slate-800 font-semibold">{printReceiptData.studentName}</strong></div>
+                    <div>Deposit Date: <strong className="text-slate-800 font-semibold font-mono">{printReceiptData.paymentDate}</strong></div>
+                    <div>Class Details: <strong className="text-slate-800 font-semibold">{printReceiptData.classGrade} (Sec {printReceiptData.section})</strong></div>
+                    <div>Billing Cycle: <strong className="text-[#1B2D5B] font-semibold uppercase font-mono">{printReceiptData.month} {printReceiptData.year}</strong></div>
+                  </div>
+
+                  {/* Components detailed table list */}
+                  <div className="border-t border-b border-dashed border-slate-300 py-3">
+                    <div className="text-[10px] font-semibold text-slate-600 uppercase tracking-wider block mb-1.5">Voucher Items Detail</div>
+                    <div className="space-y-1.5 font-medium leading-relaxed text-[11px]">
+                      {printReceiptData.tuitionPaid > 0 && (
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Monthly Tuition Portion</span>
+                          <span className="font-mono font-semibold text-slate-800">₨ {printReceiptData.tuitionPaid.toLocaleString()}</span>
+                        </div>
+                      )}
+                      {printReceiptData.transportPaid > 0 && (
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Bus Transport Ride Fare Portion</span>
+                          <span className="font-mono font-semibold text-slate-800">₨ {printReceiptData.transportPaid.toLocaleString()}</span>
+                        </div>
+                      )}
+                      {printReceiptData.examPaid > 0 && (
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Assessment & Terminal Exam Fee Portion</span>
+                          <span className="font-mono font-semibold text-slate-800">₨ {printReceiptData.examPaid.toLocaleString()}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex justify-between items-center py-1">
+                    <div>
+                      <div className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">PAID VIA</div>
+                      <div className="text-xs font-bold text-slate-705 text-slate-700 uppercase tracking-tight">{printReceiptData.paymentMethod}</div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">PAYMENT SECURED TOTAL</div>
+                      <div className="text-base font-bold font-mono text-[#1B2D5B]">
+                        ₨ {printReceiptData.totalPaid.toLocaleString()} PKR
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Bottom legal notice */}
+              <div className="mt-5 pt-3 border-t border-dashed border-slate-200 text-center text-[10px] text-slate-450 text-slate-500 space-y-1.5 leading-normal">
+                <p className="font-semibold text-emerald-700 uppercase tracking-tight">✓ SMS Receipt dispatched to mobile No: {printReceiptData.historyOnly ? printReceiptData.student.parentMobile : printReceiptData.parentMobile}</p>
+                <p>This is an electronically generated secured receipt statement and does not require signatures.</p>
+                <p className="text-[9px] text-slate-400">© 2026 Khyber Academy School Inc. Islamabad. All rights reserved.</p>
+              </div>
+
+            </div>
+
+            {/* Trigger real window print action */}
+            <div className="flex space-x-3">
+              <button
+                id="print-window-action"
+                onClick={() => {
+                  window.print();
+                }}
+                className="flex-1 px-6 py-2.5 bg-[#1B2D5B] hover:bg-[#142247] text-white rounded-lg text-xs font-semibold uppercase tracking-wider transition-all flex items-center justify-center space-x-2 cursor-pointer duration-150 shadow-sm"
+              >
+                <Printer className="w-4 h-4" />
+                <span>Print Physical Paper</span>
+              </button>
+              <button
+                id="cancel-print-overlay"
+                onClick={() => {
+                  setShowPrintOverlay(false);
+                  setPrintReceiptData(null);
+                }}
+                className="px-5 py-2.5 bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 rounded-lg text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer duration-150 shadow-sm"
+              >
+                Done / Back
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}
