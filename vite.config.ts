@@ -7,6 +7,22 @@ export default defineConfig(() => {
   return {
     base: '/Apex_IT_internship/',
     plugins: [react(), tailwindcss()],
+    build: {
+      outDir: 'dist',
+      rollupOptions: {
+        input: 'src/gh-pages-entry.tsx',
+        output: {
+          entryFileNames: 'app.js',
+          chunkFileNames: 'chunks/[name]-[hash].js',
+          assetFileNames: (assetInfo) => {
+            if (assetInfo.name?.endsWith('.css')) {
+              return 'app.css';
+            }
+            return 'assets/[name]-[hash][extname]';
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
