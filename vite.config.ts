@@ -5,6 +5,7 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    base: '/Apex_IT_internship/',
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
