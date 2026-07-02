@@ -312,8 +312,8 @@ export default function App() {
     });
   }, [students, searchQuery, selectedClassFilter]);
 
-  // Class list options (Grade 1 - 10)
-  const classGrades = Array.from({ length: 10 }, (_, i) => `Grade ${i + 1}`);
+  // Class list options
+  const classGrades = ['New Nursery', 'Red Nursery', 'Prep Yellow', 'Prep Pink', 'Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8'];
 
   // Determine standard payment status per student (Paid if current month 'May' is paid)
   const isStudentMayPaid = (student: Student) => {
@@ -336,8 +336,8 @@ export default function App() {
   const [admFatherName, setAdmFatherName] = useState<string>('');
   const [admDob, setAdmDob] = useState<string>('');
   const [admGender, setAdmGender] = useState<'Male' | 'Female' | 'Other'>('Male');
-  const admissionClassGrades = ['Nursery', 'Prep', 'Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8'];
-  const [admClass, setAdmClass] = useState<string>('Grade 1');
+  const admissionClassGrades = ['New Nursery', 'Red Nursery', 'Prep Yellow', 'Prep Pink', 'Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8'];
+  const [admClass, setAdmClass] = useState<string>('New Nursery');
   const [admSection, setAdmSection] = useState<'A' | 'B'>('A');
   const [admStudentMobile, setAdmStudentMobile] = useState<string>('');
   const [admGuardianName, setAdmGuardianName] = useState<string>('');
@@ -352,7 +352,7 @@ export default function App() {
     setAdmFatherName('');
     setAdmDob('');
     setAdmGender('Male');
-    setAdmClass('Grade 1');
+    setAdmClass('New Nursery');
     setAdmSection('A');
     setAdmStudentMobile('');
     setAdmGuardianName('');
@@ -2081,7 +2081,7 @@ export default function App() {
                     onChange={(e) => setSelectedClassFilter(e.target.value)}
                     className="px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-700 cursor-pointer transition-all"
                   >
-                    <option value="All">All Grades (Grade 1 - 10)</option>
+                    <option value="All">All Grades (New Nursery - Grade 8)</option>
                     {classGrades.map(term => (
                       <option key={term} value={term}>{term}</option>
                     ))}
