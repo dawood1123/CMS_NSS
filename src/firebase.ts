@@ -6,11 +6,10 @@ import {
   setDoc,
   collection,
   getDocs,
-  writeBatch,
   updateDoc
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
-import { INITIAL_STUDENTS, INITIAL_ALL_PAYMENTS } from './data';
+import { INITIAL_ALL_PAYMENTS } from './data';
 import { Student, FeePayment } from './types';
 
 // Simple check to see if Firebase has been configured with real credentials
@@ -206,7 +205,7 @@ export async function incrementReceiptNumber(newNum: number): Promise<void> {
 }
 
 /**
- * Migrates dummy data into Firestore if Firestore is empty.
+ * Ensures the migration token exists without seeding demo data.
  */
 export async function migrateDataIfEmpty(): Promise<void> {
   if (!isFirebaseConfigured) return;
@@ -215,43 +214,27 @@ export async function migrateDataIfEmpty(): Promise<void> {
     await ensureDatabaseConnection();
     if (!db) return;
 
-    // Checking if there are students already in database
+    const migrationTokenRef = doc(db, 'counters', 'migration_initialized');
+    const migrationTokenSnap = await getDoc(migrationTokenRef);
+    if (migrationTokenSnap.exists()) {
+      return;
+    }
+
     const studentsSnap = await getDocs(collection(db, 'students'));
-    if (!studentsSnap.empty) {
-      // Set the flag so we don't query every time
+    if (studentsSnap.empty) {
       try {
-        const docRef = doc(db, 'counters', 'migration_initialized');
-        await setDoc(docRef, { initialized: true }, { merge: true });
+        await setDoc(migrationTokenRef, { initialized: true }, { merge: true });
       } catch (e) {
         console.warn('Could not write migration token:', e);
       }
       return;
     }
 
-    // Proceeding to migrate because students list is empty
-    console.log('Migrating initial student records to Firestore...');
-    const batch = writeBatch(db);
-
-    // Write all students
-    INITIAL_STUDENTS.forEach((student) => {
-      const studentDocRef = doc(db, 'students', student.id);
-      batch.set(studentDocRef, student);
-    });
-
-    // Write all initial payments
-    INITIAL_ALL_PAYMENTS.forEach((payment) => {
-      const paymentDocRef = doc(db, 'payments', payment.receiptNo);
-      batch.set(paymentDocRef, payment);
-    });
-
-    // Write migration counter and receipt starter counter
-    const defaultStartingNum = getMaxInitialReceiptSuffix();
-    batch.set(doc(db, 'counters', 'receipt_counter'), { lastNumber: defaultStartingNum });
-    const docRef = doc(db, 'counters', 'migration_initialized');
-    batch.set(docRef, { initialized: true });
-
-    await batch.commit();
-    console.log('Migration to Firestore completed successfully!');
+    try {
+      await setDoc(migrationTokenRef, { initialized: true }, { merge: true });
+    } catch (e) {
+      console.warn('Could not write migration token:', e);
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'migration');
   }

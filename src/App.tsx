@@ -107,8 +107,7 @@ export default function App() {
           loadedStudents.push(docRef.data() as Student);
         });
 
-        // Only override if we actually pulled records
-        if (loadedStudents.length > 0 && active) {
+        if (active) {
           setStudents(loadedStudents);
         }
       }, (error) => {
