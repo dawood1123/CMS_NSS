@@ -7,24 +7,7 @@
   </head>
   <body>
     <div id="root"></div>
-    <script>
-      if (location.hostname.endsWith('github.io')) {
-        const stylesheet = document.createElement('link');
-        stylesheet.rel = 'stylesheet';
-        stylesheet.href = './app.css';
-        document.head.appendChild(stylesheet);
-
-        const script = document.createElement('script');
-        script.type = 'module';
-        script.src = './app.js';
-        document.body.appendChild(script);
-      } else {
-        const script = document.createElement('script');
-        script.type = 'module';
-        script.src = './src/main.tsx';
-        document.body.appendChild(script);
-      }
-    </script>
+    <script type="module" src="./src/main.tsx"></script>
   </body>
 </html>
 
