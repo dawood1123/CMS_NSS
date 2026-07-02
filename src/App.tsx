@@ -78,7 +78,7 @@ export default function App() {
   // --- REAL-TIME FIREBASE SYNCRONIZATION & SEEDING ---
   useEffect(() => {
     let active = true;
-    
+
     async function initFirebaseSync() {
       if (!isFirebaseConfigured) return;
 
@@ -106,7 +106,7 @@ export default function App() {
         snapshot.forEach((docRef) => {
           loadedStudents.push(docRef.data() as Student);
         });
-        
+
         // Only override if we actually pulled records
         if (loadedStudents.length > 0 && active) {
           setStudents(loadedStudents);
@@ -121,7 +121,7 @@ export default function App() {
         snapshot.forEach((docRef) => {
           loadedPayments.push(docRef.data() as FeePayment);
         });
-        
+
         if (active) {
           setPayments(loadedPayments);
         }
@@ -202,7 +202,7 @@ export default function App() {
       setIsLoggingIn(false);
     }, 400);
   };
-  
+
   // Student detail state (Window 3 sub-navigation)
   const [selectedStudentDetailId, setSelectedStudentDetailId] = useState<string | null>(null);
 
@@ -303,11 +303,11 @@ export default function App() {
   // --- WINDOW 2: STUDENT LIST STATE ---
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedClassFilter, setSelectedClassFilter] = useState<string>('All');
-  
+
   const filteredStudents = useMemo(() => {
     return students.filter(student => {
-      const matchesSearch = student.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                            student.id.toLowerCase().includes(searchQuery.toLowerCase());
+      const matchesSearch = student.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        student.id.toLowerCase().includes(searchQuery.toLowerCase());
       const matchesClass = selectedClassFilter === 'All' || student.classGrade === selectedClassFilter;
       return matchesSearch && matchesClass;
     });
@@ -337,8 +337,9 @@ export default function App() {
   const [admFatherName, setAdmFatherName] = useState<string>('');
   const [admDob, setAdmDob] = useState<string>('');
   const [admGender, setAdmGender] = useState<'Male' | 'Female' | 'Other'>('Male');
+  const admissionClassGrades = ['Nursery', 'Prep', 'Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8'];
   const [admClass, setAdmClass] = useState<string>('Grade 1');
-  const [admSection, setAdmSection] = useState<'A' | 'B' | 'C'>('A');
+  const [admSection, setAdmSection] = useState<'A' | 'B'>('A');
   const [admStudentMobile, setAdmStudentMobile] = useState<string>('');
   const [admGuardianName, setAdmGuardianName] = useState<string>('');
   const [admParentMobile, setAdmParentMobile] = useState<string>('');
@@ -506,7 +507,7 @@ export default function App() {
         if (db) {
           const batch = writeBatch(db);
           batch.set(doc(db, 'payments', currentReceiptNo), cleanUndefined(newFeePayment));
-          
+
           const updatedPaidMonths = {
             ...matchedSubmissionStudent.paidMonths,
             [feeMonth]: {
@@ -697,7 +698,7 @@ export default function App() {
           <div className="bg-[#1B2D5B] text-white p-8 text-center relative overflow-hidden">
             {/* Subtle decorative lights overlay */}
             <div className="absolute inset-0 bg-gradient-to-tr from-[#132247] to-[#253e7d] opacity-90 animate-pulse duration-[8000ms]" />
-            
+
             <div className="relative z-10 space-y-3.5">
               <div className="w-14 h-14 bg-white/10 text-white rounded-2xl flex items-center justify-center mx-auto shadow-inner">
                 <School className="w-8 h-8" />
@@ -835,7 +836,7 @@ export default function App() {
 
   return (
     <div id="school-fee-app" className="min-h-screen bg-[#F4F6FB] flex text-slate-800 font-sans antialiased">
-      
+
       {/* SIDEBAR NAVIGATION */}
       <aside id="sidebar" className="w-72 bg-[#1B2D5B] text-white flex flex-col justify-between shrink-0 shadow-md">
         <div>
@@ -858,11 +859,10 @@ export default function App() {
                 setActiveTab('dashboard');
                 setSelectedStudentDetailId(null);
               }}
-              className={`w-full flex items-center space-x-3 px-4 py-3 rounded-full text-xs font-semibold uppercase tracking-wider transition-all duration-150 ${
-                activeTab === 'dashboard' && !selectedStudentDetailId
+              className={`w-full flex items-center space-x-3 px-4 py-3 rounded-full text-xs font-semibold uppercase tracking-wider transition-all duration-150 ${activeTab === 'dashboard' && !selectedStudentDetailId
                   ? 'bg-white text-[#1B2D5B] shadow-sm'
                   : 'text-white/80 hover:bg-white/10 hover:text-white'
-              }`}
+                }`}
             >
               <Grid className="w-5 h-5 shrink-0" />
               <span>Dashboard</span>
@@ -875,11 +875,10 @@ export default function App() {
                   setActiveTab('fee_submission');
                   setSelectedStudentDetailId(null);
                 }}
-                className={`w-full flex items-center space-x-3 px-4 py-3 rounded-full text-xs font-semibold uppercase tracking-wider transition-all duration-150 ${
-                  activeTab === 'fee_submission' && !selectedStudentDetailId
+                className={`w-full flex items-center space-x-3 px-4 py-3 rounded-full text-xs font-semibold uppercase tracking-wider transition-all duration-150 ${activeTab === 'fee_submission' && !selectedStudentDetailId
                     ? 'bg-white text-[#1B2D5B] shadow-sm'
                     : 'text-white/80 hover:bg-white/10 hover:text-white'
-                }`}
+                  }`}
               >
                 <ReceiptText className="w-5 h-5 shrink-0" />
                 <span>Fee Collection</span>
@@ -892,11 +891,10 @@ export default function App() {
                 setActiveTab('student_list');
                 setSelectedStudentDetailId(null); // Clean view list
               }}
-              className={`w-full flex items-center space-x-3 px-4 py-3 rounded-full text-xs font-semibold uppercase tracking-wider transition-all duration-150 ${
-                activeTab === 'student_list' && !selectedStudentDetailId
+              className={`w-full flex items-center space-x-3 px-4 py-3 rounded-full text-xs font-semibold uppercase tracking-wider transition-all duration-150 ${activeTab === 'student_list' && !selectedStudentDetailId
                   ? 'bg-white text-[#1B2D5B] shadow-sm'
                   : 'text-white/80 hover:bg-white/10 hover:text-white'
-              }`}
+                }`}
             >
               <GraduationCap className="w-5 h-5 shrink-0" />
               <span>Student Registry</span>
@@ -909,11 +907,10 @@ export default function App() {
                   setActiveTab('new_admission');
                   setSelectedStudentDetailId(null);
                 }}
-                className={`w-full flex items-center space-x-3 px-4 py-3 rounded-full text-xs font-semibold uppercase tracking-wider transition-all duration-150 ${
-                  activeTab === 'new_admission' && !selectedStudentDetailId
+                className={`w-full flex items-center space-x-3 px-4 py-3 rounded-full text-xs font-semibold uppercase tracking-wider transition-all duration-150 ${activeTab === 'new_admission' && !selectedStudentDetailId
                     ? 'bg-white text-[#1B2D5B] shadow-sm'
                     : 'text-white/80 hover:bg-white/10 hover:text-white'
-                }`}
+                  }`}
               >
                 <UserPlus className="w-5 h-5 shrink-0" />
                 <span>New Admission</span>
@@ -980,7 +977,7 @@ export default function App() {
 
       {/* MAIN VIEWPORT WRAPPER */}
       <main className="flex-1 flex flex-col min-w-0 overflow-y-auto">
-        
+
         {/* TOP STATUS HEADER BAR */}
         <header className="bg-white border-b border-slate-100 px-8 py-5 flex items-center justify-between shrink-0 shadow-sm">
           <div className="flex items-center space-x-2">
@@ -988,12 +985,12 @@ export default function App() {
               {selectedStudentDetailId
                 ? 'Student Fee Profile Details'
                 : activeTab === 'dashboard'
-                ? 'Accounts Dashboard Overview'
-                : activeTab === 'fee_submission'
-                ? 'Student Fee Submission'
-                : activeTab === 'student_list'
-                ? 'Student Database Directory'
-                : 'New Admission Form'}
+                  ? 'Accounts Dashboard Overview'
+                  : activeTab === 'fee_submission'
+                    ? 'Student Fee Submission'
+                    : activeTab === 'student_list'
+                      ? 'Student Database Directory'
+                      : 'New Admission Form'}
             </h2>
           </div>
 
@@ -1015,19 +1012,18 @@ export default function App() {
               exit={{ opacity: 0, y: -20, scale: 0.95 }}
               className="px-8 mt-4"
             >
-              <div 
-                className={`p-4 rounded-xl border flex items-start space-x-3 shadow-md ${
-                  toastMessage.type === 'success' 
-                    ? 'bg-emerald-50 border-emerald-100 text-emerald-800' 
+              <div
+                className={`p-4 rounded-xl border flex items-start space-x-3 shadow-md ${toastMessage.type === 'success'
+                    ? 'bg-emerald-50 border-emerald-100 text-emerald-800'
                     : 'bg-blue-50 border-blue-100 text-blue-900'
-                }`}
+                  }`}
               >
                 <CheckCircle className={`w-5 h-5 shrink-0 select-none mt-0.5 ${toastMessage.type === 'success' ? 'text-emerald-600' : 'text-[#1B2D5B]'}`} />
                 <div className="flex-1 text-sm font-medium leading-relaxed">
                   {toastMessage.text}
                 </div>
-                <button 
-                  onClick={() => setToastMessage(null)} 
+                <button
+                  onClick={() => setToastMessage(null)}
                   className="text-slate-450 hover:text-slate-800 text-xs font-bold tracking-wider uppercase ml-2 transition-colors cursor-pointer"
                 >
                   Dismiss
@@ -1039,7 +1035,7 @@ export default function App() {
 
         {/* WORKSPACE CONTAINERS */}
         <section className="flex-1 p-8">
-          
+
           {selectedStudentDetailId ? (
             /* =========================================================
                WINDOW 3 — STUDENT FEE DETAILS SECTION (SUB-TAB)
@@ -1103,9 +1099,9 @@ export default function App() {
                       {/* Avatar preview */}
                       <div className="w-16 h-16 rounded-xl bg-[#F4F6FB] border border-slate-100 flex items-center justify-center text-[#1B2D5B] font-bold text-xl shrink-0 overflow-hidden">
                         {selectedStudentDetailed.photoUrl ? (
-                          <img 
-                            src={selectedStudentDetailed.photoUrl} 
-                            alt={selectedStudentDetailed.name} 
+                          <img
+                            src={selectedStudentDetailed.photoUrl}
+                            alt={selectedStudentDetailed.name}
                             className="w-full h-full object-cover"
                             referrerPolicy="no-referrer"
                           />
@@ -1166,14 +1162,13 @@ export default function App() {
                         return (
                           <div
                             key={month}
-                            className={`p-3.5 rounded-xl border flex flex-col justify-between text-left h-24 transition-all ${
-                              isPaid
+                            className={`p-3.5 rounded-xl border flex flex-col justify-between text-left h-24 transition-all ${isPaid
                                 ? 'bg-emerald-50/50 border-emerald-100 text-emerald-800 shadow-sm'
                                 : 'bg-slate-50 border-slate-100 text-slate-500'
-                            }`}
+                              }`}
                           >
                             <span className="text-xs font-semibold text-slate-700">{month}</span>
-                            
+
                             <div>
                               {isPaid ? (
                                 <div className="space-y-0.5">
@@ -1300,7 +1295,7 @@ export default function App() {
 
               {/* Data Visualizers Charts Grid Layout */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                
+
                 {/* Ratio Pie/Donut Chart Area */}
                 <div className="lg:col-span-4 bg-white border border-slate-100 rounded-xl p-6 shadow-xs flex flex-col justify-between">
                   <div>
@@ -1385,7 +1380,7 @@ export default function App() {
                     <svg className="w-full h-full text-xs" viewBox="0 0 480 200" preserveAspectRatio="none">
                       {/* Base line */}
                       <line x1="30" y1="170" x2="465" y2="170" className="stroke-slate-200" strokeWidth="1" />
-                      
+
                       {/* Render monthly records */}
                       {(() => {
                         const mMax = Math.max(...monthlyCollectionData.map(d => d.total), 10000);
@@ -1414,7 +1409,7 @@ export default function App() {
                                   strokeDasharray="2 3"
                                 />
                               )}
-                              
+
                               {/* Actual Monthly Bar */}
                               <rect
                                 x={rectX}
@@ -1425,7 +1420,7 @@ export default function App() {
                                 rx="4"
                                 ry="4"
                               />
-                              
+
                               {/* Interactive hovering text */}
                               <text
                                 x={rectX + 16}
@@ -1435,7 +1430,7 @@ export default function App() {
                               >
                                 ₨{d.total.toLocaleString()}
                               </text>
-                              
+
                               {/* Month Labels */}
                               <text
                                 x={rectX + 16}
@@ -1562,7 +1557,7 @@ export default function App() {
             >
               <div className="bg-white border border-slate-100 shadow-sm rounded-xl overflow-hidden">
                 <form onSubmit={handleFeeSubmissionSubmit} className="p-8 space-y-8">
-                  
+
                   {/* Header containing Receipt ID Auto Gen */}
                   <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center pb-6 border-b border-slate-100 gap-4">
                     <div>
@@ -1596,8 +1591,8 @@ export default function App() {
                                 type="text"
                                 value={feeStudentId}
                                 onChange={(e) => {
-                                    setFeeStudentId(e.target.value);
-                                    setReceiptPreview(null); // delete preview as ID has changed
+                                  setFeeStudentId(e.target.value);
+                                  setReceiptPreview(null); // delete preview as ID has changed
                                 }}
                                 placeholder="e.g. STU-2026-001"
                                 className="w-full px-4 py-2.5 rounded-lg border border-slate-200 focus:border-[#1B2D5B] focus:ring-1 focus:ring-[#1B2D5B] focus:outline-none bg-slate-50 font-mono font-semibold text-sm placeholder:font-sans placeholder:text-slate-400 uppercase text-slate-800 transition-all shadow-sm"
@@ -1631,7 +1626,7 @@ export default function App() {
                               </span>
                             </div>
                           </div>
-                          
+
                           {/* Suggested lookup tags for quick testing */}
                           <div className="pt-2">
                             <span className="text-[10px] text-slate-400 font-bold block mb-1.5 uppercase tracking-wider">Sample Students:</span>
@@ -1707,7 +1702,7 @@ export default function App() {
                           <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
                             {ALL_MONTHS.map(month => {
                               const isRestrictedDefault = ['January', 'February', 'March', 'April'].includes(month);
-                              
+
                               // Check if matched student has already paid it
                               const studentSpecificPaid = matchedSubmissionStudent?.paidMonths[month]?.paid || false;
                               const isLocked = isRestrictedDefault || (matchedSubmissionStudent && studentSpecificPaid);
@@ -1723,13 +1718,12 @@ export default function App() {
                                     setFeeMonth(month);
                                     setReceiptPreview(null);
                                   }}
-                                  className={`px-3 py-2.5 rounded-full text-xs font-semibold transition-all duration-150 border uppercase tracking-wider flex items-center justify-center space-x-1 cursor-pointer select-none ${
-                                    isLocked
+                                  className={`px-3 py-2.5 rounded-full text-xs font-semibold transition-all duration-150 border uppercase tracking-wider flex items-center justify-center space-x-1 cursor-pointer select-none ${isLocked
                                       ? 'bg-emerald-50 text-emerald-700 border-emerald-100 cursor-not-allowed font-medium'
                                       : isSelected
-                                      ? 'bg-[#1B2D5B] border-[#1B2D5B] text-white shadow-sm'
-                                      : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
-                                  }`}
+                                        ? 'bg-[#1B2D5B] border-[#1B2D5B] text-white shadow-sm'
+                                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                                    }`}
                                 >
                                   <span>{month.substring(0, 3)}</span>
                                   {isLocked && <Check className="w-3 h-3 text-emerald-600 stroke-[3.5]" />}
@@ -1790,10 +1784,10 @@ export default function App() {
                       </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
-                        
+
                         {/* Checkboxes List left */}
                         <div className="md:col-span-8 bg-slate-50/50 border border-slate-200/70 p-5 rounded-xl space-y-4">
-                          
+
                           {/* Row 1 Tuition */}
                           <div className="flex items-center justify-between gap-4">
                             <label className="flex items-center space-x-3 cursor-pointer select-none">
@@ -1897,7 +1891,7 @@ export default function App() {
                             <span className="text-[10px] font-bold text-[#1B2D5B] block uppercase tracking-wider">SECURED TOTAL FEE</span>
                             <div className="text-xs text-slate-405 text-slate-405 text-slate-400 mt-1">Total Calculation Portion:</div>
                           </div>
-                          
+
                           <div className="py-2">
                             <div className="text-3xl font-bold font-mono tracking-tight text-[#1B2D5B] flex items-baseline select-none border-b border-slate-200/60 pb-3">
                               <span className="text-lg font-bold mr-1">₨</span>
@@ -2151,7 +2145,7 @@ export default function App() {
                       <tbody className="divide-y divide-slate-100 text-slate-700">
                         {filteredStudents.map(student => {
                           const settled = isStudentMayPaid(student);
-                          
+
                           return (
                             <tr
                               key={student.id}
@@ -2207,7 +2201,7 @@ export default function App() {
             >
               <div className="bg-white border border-slate-100 rounded-xl shadow-sm overflow-hidden">
                 <form id="admission-form-element" onSubmit={handleSaveAdmission} className="p-8 space-y-8">
-                  
+
                   <div className="pb-4 border-b border-slate-100 flex justify-between items-start flex-wrap gap-4">
                     <div>
                       <h3 className="text-base font-semibold text-slate-800 tracking-tight">Student Admission Entry</h3>
@@ -2228,7 +2222,7 @@ export default function App() {
                   )}
 
                   <div className="space-y-8">
-                    
+
                     {/* Section 1: Personal info */}
                     <div className="space-y-4">
                       <div className="flex items-center space-x-2">
@@ -2237,7 +2231,7 @@ export default function App() {
                       </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
-                        
+
                         {/* Fields */}
                         <div className="md:col-span-12 grid grid-cols-1 sm:grid-cols-2 gap-4">
                           <div className="space-y-1.5">
@@ -2321,7 +2315,7 @@ export default function App() {
                             onChange={(e) => setAdmClass(e.target.value)}
                             className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-700 cursor-pointer transition-all"
                           >
-                            {classGrades.map(grade => (
+                            {admissionClassGrades.map(grade => (
                               <option key={grade} value={grade}>{grade}</option>
                             ))}
                           </select>
@@ -2334,12 +2328,11 @@ export default function App() {
                           <select
                             id="admission-section"
                             value={admSection}
-                            onChange={(e) => setAdmSection(e.target.value as any)}
+                            onChange={(e) => setAdmSection(e.target.value as 'A' | 'B')}
                             className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-700 cursor-pointer transition-all"
                           >
-                            <option value="A">Section A (Firdous)</option>
-                            <option value="B">Section B (Iqbal)</option>
-                            <option value="C">Section C (Jinnah)</option>
+                            <option value="A">Section A</option>
+                            <option value="B">Section B</option>
                           </select>
                         </div>
 
@@ -2475,7 +2468,7 @@ export default function App() {
       {showPrintOverlay && printReceiptData && (
         <div id="print-overlay" className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-xl p-6 md:p-8 max-w-lg w-full shadow-xl relative border border-slate-100 space-y-6">
-            
+
             <div className="flex justify-between items-center pb-4 border-b border-slate-100">
               <div className="flex items-center space-x-2 text-[#1B2D5B]">
                 <Printer className="w-5 h-5 shrink-0" />
@@ -2497,7 +2490,7 @@ export default function App() {
 
             {/* Simulated Receipt printable block targeting physical window print */}
             <div id="printable-receipt-card" className="border border-slate-200 rounded-xl p-5 md:p-6 bg-slate-50/50 relative overflow-hidden text-xs">
-              
+
               {/* STAMP */}
               <div className="absolute right-4 top-24 transform rotate-12 bg-white/95 text-emerald-700 border border-emerald-355 border-emerald-300 rounded-lg px-4 py-1.5 font-mono font-bold text-lg tracking-widest text-center pointer-events-none select-none shadow-sm">
                 PAID
