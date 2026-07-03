@@ -130,7 +130,7 @@ function getMaxInitialReceiptSuffix(): number {
   let maxNum = 0;
   if (Array.isArray(INITIAL_ALL_PAYMENTS)) {
     INITIAL_ALL_PAYMENTS.forEach((p: any) => {
-      if (p.receiptNo && p.receiptNo.startsWith('RCP-2026-')) {
+      if (p.receiptNo && p.receiptNo.startsWith('RCP-')) {
         const parts = p.receiptNo.split('-');
         if (parts.length === 3) {
           const seq = parseInt(parts[2], 10);
@@ -207,7 +207,7 @@ export async function incrementReceiptNumber(newNum: number): Promise<void> {
 /**
  * Formats a receipt number using the app's standard prefix and zero-padded sequence.
  */
-export function formatReceiptNumber(sequence: number, year: number = 2026): string {
+export function formatReceiptNumber(sequence: number, year: number = new Date().getFullYear()): string {
   return `RCP-${year}-${sequence.toString().padStart(6, '0')}`;
 }
 

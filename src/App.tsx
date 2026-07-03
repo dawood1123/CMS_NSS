@@ -52,6 +52,33 @@ import {
   formatReceiptNumber
 } from './firebase';
 
+const getTodayDateString = () => {
+  const d = new Date();
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+const getTodayDisplayString = () => {
+  const options: Intl.DateTimeFormatOptions = { 
+    weekday: 'long', 
+    year: 'numeric', 
+    month: 'long', 
+    day: 'numeric' 
+  };
+  return new Date().toLocaleDateString('en-US', options);
+};
+
+const getCurrentMonthName = () => {
+  const d = new Date();
+  const monthNames = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'
+  ];
+  return monthNames[d.getMonth()];
+};
+
 export default function App() {
   // --- AUTHENTICATION STATE ---
   const [currentUser, setCurrentUser] = useState<{ email: string; role: 'super_admin' | 'regular_admin' } | null>(() => {
@@ -221,9 +248,9 @@ export default function App() {
 
   // --- WINDOW 1: FEE SUBMISSION FORM STATE ---
   const [feeStudentId, setFeeStudentId] = useState<string>('');
-  const [feeMonth, setFeeMonth] = useState<string>('May'); // Default to May
-  const [feeYear, setFeeYear] = useState<number>(2026);
-  const [paymentDate, setPaymentDate] = useState<string>('2026-05-23'); // Today
+  const [feeMonth, setFeeMonth] = useState<string>(getCurrentMonthName()); // Default to current month name dynamically
+  const [feeYear, setFeeYear] = useState<number>(new Date().getFullYear());
+  const [paymentDate, setPaymentDate] = useState<string>(getTodayDateString()); // Today
   const [paymentMethod, setPaymentMethod] = useState<'Cash' | 'Bank Transfer' | 'Cheque' | 'Online'>('Cash');
   const [remarks, setRemarks] = useState<string>('');
 
@@ -349,7 +376,7 @@ export default function App() {
   const [admParentMobile, setAdmParentMobile] = useState<string>('');
   const [admParentEmail, setAdmParentEmail] = useState<string>('');
   const [admAddress, setAdmAddress] = useState<string>('');
-  const [admAdmissionDate, setAdmAdmissionDate] = useState<string>('2026-05-23');
+  const [admAdmissionDate, setAdmAdmissionDate] = useState<string>(getTodayDateString());
   const [admFormError, setAdmFormError] = useState<string | null>(null);
 
   const clearAdmissionForm = () => {
@@ -364,7 +391,7 @@ export default function App() {
     setAdmParentMobile('');
     setAdmParentEmail('');
     setAdmAddress('');
-    setAdmAdmissionDate('2026-05-23');
+    setAdmAdmissionDate(getTodayDateString());
     setAdmFormError(null);
   };
 
@@ -397,9 +424,10 @@ export default function App() {
       return;
     }
 
-    // Auto-generate student ID: STU-2026-(next sequential number)
+    // Auto-generate student ID: STU-[CurrentYear]-(next sequential number)
+    const currentYear = new Date().getFullYear();
     const nextSeq = students.length + 1;
-    const formattedId = `STU-2026-${nextSeq.toString().padStart(3, '0')}`;
+    const formattedId = `STU-${currentYear}-${nextSeq.toString().padStart(3, '0')}`;
 
     // Construct new student
     const newStudent: Student = {
@@ -1006,7 +1034,7 @@ export default function App() {
             {/* Quick Pakistan Standard Time Info Accent */}
             <div className="text-right text-xs">
               <span className="text-slate-400 font-semibold uppercase tracking-wider block text-[9px]">Current Standard Date</span>
-              <span className="font-semibold text-slate-700 text-xs">Saturday, May 23, 2026</span>
+              <span className="font-semibold text-slate-700 text-xs">{getTodayDisplayString()}</span>
             </div>
           </div>
         </header>
@@ -2207,7 +2235,7 @@ export default function App() {
                     {/* Auto-fill indicator tag */}
                     <div className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg text-slate-600 text-xs font-semibold flex items-center gap-1.5 select-none font-mono">
                       <Calendar className="w-3.5 h-3.5 text-slate-500" />
-                      <span>Date: 2026-05-23</span>
+                      <span>Date: {admAdmissionDate}</span>
                     </div>
                   </div>
 
