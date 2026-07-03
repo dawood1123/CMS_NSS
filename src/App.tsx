@@ -834,36 +834,36 @@ export default function App() {
   }
 
   return (
-    <div id="school-fee-app" className="min-h-screen bg-[#F4F6FB] flex text-slate-800 font-sans antialiased">
+    <div id="school-fee-app" className="min-h-screen h-screen overflow-hidden bg-[#F4F6FB] flex text-slate-800 font-sans antialiased">
 
       {/* SIDEBAR NAVIGATION */}
-      <aside id="sidebar" className="w-72 bg-[#1B2D5B] text-white flex flex-col justify-between shrink-0 shadow-md">
+      <aside id="sidebar" className="w-72 h-screen sticky top-0 bg-[#1B2D5B] text-white flex flex-col justify-between shrink-0 shadow-md overflow-hidden">
         <div>
           {/* Logo Brand Header */}
-          <div className="p-6 border-b border-white/10 flex items-center space-x-3 bg-[#132247]">
-            <div className="p-2.5 bg-white/10 text-white rounded-xl shrink-0">
-              <School className="w-6 h-6" />
+          <div className="px-5 py-4 border-b border-white/10 flex items-center space-x-3 bg-[#132247]">
+            <div className="p-2 bg-white/10 text-white rounded-xl shrink-0">
+              <School className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="font-bold text-base tracking-tight leading-none text-white">Khyber Academy</h1>
-              <p className="text-[10px] text-white/50 tracking-wider uppercase mt-1">Fee System Accounts</p>
+              <h1 className="font-bold text-sm tracking-tight leading-none text-white">Khyber Academy</h1>
+              <p className="text-[9px] text-white/50 tracking-wider uppercase mt-1">Fee System Accounts</p>
             </div>
           </div>
 
           {/* Nav Links */}
-          <nav className="p-4 space-y-1">
+          <nav className="px-3 py-3 space-y-1">
             <button
               id="nav-btn-dashboard"
               onClick={() => {
                 setActiveTab('dashboard');
                 setSelectedStudentDetailId(null);
               }}
-              className={`w-full flex items-center space-x-3 px-4 py-3 rounded-full text-xs font-semibold uppercase tracking-wider transition-all duration-150 ${activeTab === 'dashboard' && !selectedStudentDetailId
+              className={`w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-full text-[11px] font-semibold uppercase tracking-wider transition-all duration-150 ${activeTab === 'dashboard' && !selectedStudentDetailId
                   ? 'bg-white text-[#1B2D5B] shadow-sm'
                   : 'text-white/80 hover:bg-white/10 hover:text-white'
                 }`}
             >
-              <Grid className="w-5 h-5 shrink-0" />
+              <Grid className="w-4 h-4 shrink-0" />
               <span>Dashboard</span>
             </button>
 
@@ -874,12 +874,12 @@ export default function App() {
                   setActiveTab('fee_submission');
                   setSelectedStudentDetailId(null);
                 }}
-                className={`w-full flex items-center space-x-3 px-4 py-3 rounded-full text-xs font-semibold uppercase tracking-wider transition-all duration-150 ${activeTab === 'fee_submission' && !selectedStudentDetailId
+                className={`w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-full text-[11px] font-semibold uppercase tracking-wider transition-all duration-150 ${activeTab === 'fee_submission' && !selectedStudentDetailId
                     ? 'bg-white text-[#1B2D5B] shadow-sm'
                     : 'text-white/80 hover:bg-white/10 hover:text-white'
                   }`}
               >
-                <ReceiptText className="w-5 h-5 shrink-0" />
+                <ReceiptText className="w-4 h-4 shrink-0" />
                 <span>Fee Collection</span>
               </button>
             )}
@@ -890,12 +890,12 @@ export default function App() {
                 setActiveTab('student_list');
                 setSelectedStudentDetailId(null); // Clean view list
               }}
-              className={`w-full flex items-center space-x-3 px-4 py-3 rounded-full text-xs font-semibold uppercase tracking-wider transition-all duration-150 ${activeTab === 'student_list' && !selectedStudentDetailId
+              className={`w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-full text-[11px] font-semibold uppercase tracking-wider transition-all duration-150 ${activeTab === 'student_list' && !selectedStudentDetailId
                   ? 'bg-white text-[#1B2D5B] shadow-sm'
                   : 'text-white/80 hover:bg-white/10 hover:text-white'
                 }`}
             >
-              <GraduationCap className="w-5 h-5 shrink-0" />
+              <GraduationCap className="w-4 h-4 shrink-0" />
               <span>Student Registry</span>
             </button>
 
@@ -906,12 +906,12 @@ export default function App() {
                   setActiveTab('new_admission');
                   setSelectedStudentDetailId(null);
                 }}
-                className={`w-full flex items-center space-x-3 px-4 py-3 rounded-full text-xs font-semibold uppercase tracking-wider transition-all duration-150 ${activeTab === 'new_admission' && !selectedStudentDetailId
+                className={`w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-full text-[11px] font-semibold uppercase tracking-wider transition-all duration-150 ${activeTab === 'new_admission' && !selectedStudentDetailId
                     ? 'bg-white text-[#1B2D5B] shadow-sm'
                     : 'text-white/80 hover:bg-white/10 hover:text-white'
                   }`}
               >
-                <UserPlus className="w-5 h-5 shrink-0" />
+                <UserPlus className="w-4 h-4 shrink-0" />
                 <span>New Admission</span>
               </button>
             )}
@@ -919,15 +919,15 @@ export default function App() {
 
           {/* Logged in User Profile Info & Sign Out */}
           {currentUser && (
-            <div className="px-4 py-2 mx-4 border-t border-white/10 space-y-3">
-              <div className="flex items-center justify-between bg-white/5 border border-white/10 rounded-xl p-3">
+            <div className="px-4 py-2 mx-3 border-t border-white/10 space-y-2.5">
+              <div className="flex items-center justify-between bg-white/5 border border-white/10 rounded-lg p-2.5">
                 <div className="flex items-center space-x-2.5 truncate">
-                  <div className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center text-white shrink-0">
-                    <User className="w-4 h-4" />
+                  <div className="w-7 h-7 rounded-lg bg-white/10 flex items-center justify-center text-white shrink-0">
+                    <User className="w-3.5 h-3.5" />
                   </div>
                   <div className="truncate text-left leading-tight">
-                    <div className="text-[11px] font-bold text-white truncate max-w-[125px]">{currentUser.email}</div>
-                    <div className="text-[9px] text-white/65 font-bold flex items-center gap-1.5 uppercase tracking-wider mt-0.5">
+                    <div className="text-[10px] font-bold text-white truncate max-w-[125px]">{currentUser.email}</div>
+                    <div className="text-[8px] text-white/65 font-bold flex items-center gap-1.5 uppercase tracking-wider mt-0.5">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block"></span>
                       <span>{currentUser.role === 'super_admin' ? 'Super Admin' : 'Regular Admin'}</span>
                     </div>
@@ -942,9 +942,9 @@ export default function App() {
                     setSelectedStudentDetailId(null);
                   }}
                   title="Sign Out"
-                  className="p-1.5 text-white/60 hover:text-rose-400 hover:bg-white/10 rounded-lg transition-colors cursor-pointer shrink-0"
+                  className="p-1.5 text-white/60 hover:text-rose-400 hover:bg-white/10 rounded-md transition-colors cursor-pointer shrink-0"
                 >
-                  <LogOut className="w-4 h-4" />
+                  <LogOut className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
@@ -952,21 +952,21 @@ export default function App() {
         </div>
 
         {/* Sidebar Info Section (Pakistani School Details) */}
-        <div className="p-5 m-5 bg-white/5 border border-white/10 rounded-xl space-y-3">
-          <div className="flex items-center space-x-2 text-xs font-semibold text-white/90 tracking-wider uppercase">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block animate-pulse"></span>
+        <div className="mx-4 mb-4 p-3 bg-white/5 border border-white/10 rounded-lg space-y-2">
+          <div className="flex items-center space-x-2 text-[11px] font-semibold text-white/90 tracking-wider uppercase">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block animate-pulse"></span>
             <span>System Status</span>
           </div>
-          <div className="text-xs text-white/60 space-y-2 font-medium">
-            <div className="flex justify-between border-b border-white/5 pb-1.5">
+          <div className="text-[11px] text-white/60 space-y-1.5 font-medium">
+            <div className="flex justify-between border-b border-white/5 pb-1">
               <span>ACADEMIC YEAR:</span>
               <span className="text-white font-semibold">2026</span>
             </div>
-            <div className="flex justify-between border-b border-white/5 pb-1.5">
+            <div className="flex justify-between border-b border-white/5 pb-1">
               <span>TOTAL STUDENTS:</span>
               <span className="text-white font-semibold">{students.length}</span>
             </div>
-            <div className="flex justify-between text-[11px]">
+            <div className="flex justify-between text-[10px]">
               <span>PAYMENTS LOGGED:</span>
               <span className="text-white font-semibold">{payments.length}</span>
             </div>
@@ -975,10 +975,10 @@ export default function App() {
       </aside>
 
       {/* MAIN VIEWPORT WRAPPER */}
-      <main className="flex-1 flex flex-col min-w-0 overflow-y-auto">
+      <main className="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto">
 
         {/* TOP STATUS HEADER BAR */}
-        <header className="bg-white border-b border-slate-100 px-8 py-5 flex items-center justify-between shrink-0 shadow-sm">
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-100 px-8 py-5 flex items-center justify-between shrink-0 shadow-sm">
           <div className="flex items-center space-x-2">
             <h2 className="text-lg font-bold tracking-tight text-[#1B2D5B]">
               {selectedStudentDetailId
@@ -1704,7 +1704,7 @@ export default function App() {
 
                               // Check if matched student has already paid it
                               const studentSpecificPaid = matchedSubmissionStudent?.paidMonths[month]?.paid || false;
-                              const isLocked = isRestrictedDefault || (matchedSubmissionStudent && studentSpecificPaid);
+                              const isLocked = Boolean(isRestrictedDefault || (matchedSubmissionStudent && studentSpecificPaid));
 
                               const isSelected = feeMonth === month;
 
