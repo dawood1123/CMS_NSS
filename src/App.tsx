@@ -48,7 +48,8 @@ import {
   handleFirestoreError,
   OperationType,
   ensureDatabaseConnection,
-  cleanUndefined
+  cleanUndefined,
+  formatReceiptNumber
 } from './firebase';
 
 export default function App() {
@@ -257,7 +258,7 @@ export default function App() {
   }, [activeTab, payments]);
 
   const currentReceiptNo = useMemo(() => {
-    return `RCP-2026-${receiptSequence.toString().padStart(4, '0')}`;
+    return formatReceiptNumber(receiptSequence, 2026);
   }, [receiptSequence]);
 
   // Detected student on submission form
@@ -1565,13 +1566,12 @@ export default function App() {
               <div className="bg-white border border-slate-100 shadow-sm rounded-xl overflow-hidden">
                 <form onSubmit={handleFeeSubmissionSubmit} className="p-8 space-y-8">
 
-                  {/* Header containing Receipt ID Auto Gen */}
+                  {/* Header containing receipt generation info */}
                   <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center pb-6 border-b border-slate-100 gap-4">
                     <div>
                       <h3 className="text-xl font-bold tracking-tight text-[#1B2D5B]">New Fee Collection Slip</h3>
                       <p className="text-xs text-slate-400 mt-0.5">Record a new payment for monthly student accounts.</p>
                     </div>
-                    {/* Top Right receipt code container */}
                     <div className="bg-slate-50 border border-slate-200/80 rounded-xl px-5 py-3 text-right">
                       <span className="text-[9px] font-semibold text-slate-400 tracking-wider uppercase block">AUTO-GENERATED RECEIPT</span>
                       <span className="text-base font-bold font-mono text-[#1B2D5B]">{currentReceiptNo}</span>
@@ -1613,54 +1613,6 @@ export default function App() {
                             </div>
                           </div>
 
-                          <div className="space-y-2">
-                            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider flex items-center justify-between" htmlFor="receipt-id-field">
-                              <span>Receipt ID</span>
-                              <span className="text-[10px] text-slate-400 font-semibold lowercase flex items-center gap-1 select-none">
-                                <Lock className="w-2.5 h-2.5" /> read-only
-                              </span>
-                            </label>
-                            <div className="relative animate-pulse">
-                              <input
-                                id="receipt-id-field"
-                                type="text"
-                                value={currentReceiptNo}
-                                readOnly
-                                className="w-full px-10 py-2.5 rounded-lg border border-slate-200 bg-slate-100 font-mono font-bold text-sm text-slate-500 cursor-not-allowed select-none transition-all shadow-inner focus:outline-none"
-                              />
-                              <span className="absolute left-3.5 top-3.5 text-slate-400 select-none">
-                                <Lock className="w-3.5 h-3.5" />
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Suggested lookup tags for quick testing */}
-                          <div className="pt-2">
-                            <span className="text-[10px] text-slate-400 font-bold block mb-1.5 uppercase tracking-wider">Sample Students:</span>
-                            <div className="flex flex-wrap gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => handleSelectStudentForFeeSubmission('STU-2026-001')}
-                                className="px-2.5 py-1 bg-slate-50 hover:bg-slate-100 text-slate-600 font-semibold font-mono border border-slate-200 text-[10px] rounded transition-all cursor-pointer"
-                              >
-                                STU-001
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleSelectStudentForFeeSubmission('STU-2026-002')}
-                                className="px-2.5 py-1 bg-slate-50 hover:bg-slate-100 text-slate-600 font-semibold font-mono border border-slate-200 text-[10px] rounded transition-all cursor-pointer"
-                              >
-                                STU-002
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleSelectStudentForFeeSubmission('STU-2026-005')}
-                                className="px-2.5 py-1 bg-slate-50 hover:bg-slate-100 text-slate-600 font-semibold font-mono border border-slate-200 text-[10px] rounded transition-all cursor-pointer"
-                              >
-                                STU-005
-                              </button>
-                            </div>
-                          </div>
                         </div>
 
                         {/* Student Auto Fill Information Card Panel */}

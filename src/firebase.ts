@@ -205,6 +205,13 @@ export async function incrementReceiptNumber(newNum: number): Promise<void> {
 }
 
 /**
+ * Formats a receipt number using the app's standard prefix and zero-padded sequence.
+ */
+export function formatReceiptNumber(sequence: number, year: number = 2026): string {
+  return `RCP-${year}-${sequence.toString().padStart(6, '0')}`;
+}
+
+/**
  * Ensures the migration token exists without seeding demo data.
  */
 export async function migrateDataIfEmpty(): Promise<void> {
