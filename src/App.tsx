@@ -233,6 +233,8 @@ export default function App() {
   const [transportAmount, setTransportAmount] = useState<number>(1200);
   const [examChecked, setExamChecked] = useState<boolean>(false);
   const [examAmount, setExamAmount] = useState<number>(800);
+  const [bookletChecked, setBookletChecked] = useState<boolean>(false);
+  const [bookletAmount, setBookletAmount] = useState<number>(500);
 
   // Receipt numbering with auto-generated state synced with Firebase / local storage fallback
   const [receiptSequence, setReceiptSequence] = useState<number>(1);
@@ -271,8 +273,9 @@ export default function App() {
     if (tuitionChecked) sum += Number(tuitionAmount || 0);
     if (transportChecked) sum += Number(transportAmount || 0);
     if (examChecked) sum += Number(examAmount || 0);
+    if (bookletChecked) sum += Number(bookletAmount || 0);
     return sum;
-  }, [tuitionChecked, tuitionAmount, transportChecked, transportAmount, examChecked, examAmount]);
+  }, [tuitionChecked, tuitionAmount, transportChecked, transportAmount, examChecked, examAmount, bookletChecked, bookletAmount]);
 
   // Receipt preview states
   const [receiptPreview, setReceiptPreview] = useState<{
@@ -284,6 +287,7 @@ export default function App() {
     tuitionPaid: number;
     transportPaid: number;
     examPaid: number;
+    bookletPaid: number;
     total: number;
     paymentMethod: string;
     remarks: string;
@@ -469,7 +473,7 @@ export default function App() {
       return;
     }
 
-    if (!tuitionChecked && !transportChecked && !examChecked) {
+    if (!tuitionChecked && !transportChecked && !examChecked && !bookletChecked) {
       alert("Please select at least one fee breakdown category.");
       return;
     }
@@ -579,6 +583,7 @@ export default function App() {
       tuitionPaid: tuitionChecked ? tuitionAmount : 0,
       transportPaid: transportChecked ? transportAmount : 0,
       examPaid: examChecked ? examAmount : 0,
+      bookletPaid: bookletChecked ? bookletAmount : 0,
       totalPaid: totalCalculatedFee,
       paymentMethod: paymentMethod,
       remarks: remarks
@@ -602,6 +607,8 @@ export default function App() {
     setTransportAmount(1200);
     setExamChecked(false);
     setExamAmount(800);
+    setBookletChecked(false);
+    setBookletAmount(500);
     setFeeMonth('May'); // reset available
     setReceiptPreview(null);
   };
@@ -613,7 +620,7 @@ export default function App() {
       return;
     }
 
-    if (!tuitionChecked && !transportChecked && !examChecked) {
+    if (!tuitionChecked && !transportChecked && !examChecked && !bookletChecked) {
       alert("Please select at least one fee breakdown category for Preview.");
       return;
     }
@@ -627,6 +634,7 @@ export default function App() {
       tuitionPaid: tuitionChecked ? tuitionAmount : 0,
       transportPaid: transportChecked ? transportAmount : 0,
       examPaid: examChecked ? examAmount : 0,
+      bookletPaid: bookletChecked ? bookletAmount : 0,
       total: totalCalculatedFee,
       paymentMethod: paymentMethod,
       remarks: remarks
@@ -1819,7 +1827,7 @@ export default function App() {
                             </div>
                           </div>
 
-                          {/* Row 2 Transport */}
+                          {/* Row 2 Adm/Prom */}
                           <div className="flex items-center justify-between gap-4">
                             <label className="flex items-center space-x-3 cursor-pointer select-none">
                               <input
@@ -1832,8 +1840,8 @@ export default function App() {
                                 className="w-4 h-4 rounded border-slate-300 text-[#1B2D5B] focus:ring-[#1B2D5B] cursor-pointer"
                               />
                               <div>
-                                <span className="text-sm font-semibold text-slate-700 block leading-none">Transport Fee</span>
-                                <span className="text-[10px] text-slate-400 font-medium uppercase mt-0.5 inline-block">Optional Bus Shuttle Service</span>
+                                <span className="text-sm font-semibold text-slate-700 block leading-none">Adm/Prom Fee</span>
+                                <span className="text-[10px] text-slate-400 font-medium uppercase mt-0.5 inline-block">Admission / Promotion Processing</span>
                               </div>
                             </label>
                             <div className="flex items-center space-x-2">
@@ -1876,6 +1884,38 @@ export default function App() {
                                 disabled={!examChecked}
                                 onChange={(e) => {
                                   setExamAmount(Number(e.target.value));
+                                  setReceiptPreview(null);
+                                }}
+                                className="w-28 px-3 py-1.5 rounded border border-slate-200 focus:border-[#1B2D5B] focus:outline-none bg-[#F4F6FB] text-xs font-semibold text-right text-slate-700 disabled:bg-slate-100/55 disabled:text-slate-400"
+                              />
+                            </div>
+                          </div>
+
+                          {/* Row 4 Booklet Fee */}
+                          <div className="flex items-center justify-between gap-4">
+                            <label className="flex items-center space-x-3 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={bookletChecked}
+                                onChange={(e) => {
+                                  setBookletChecked(e.target.checked);
+                                  setReceiptPreview(null);
+                                }}
+                                className="w-4 h-4 rounded border-slate-300 text-[#1B2D5B] focus:ring-[#1B2D5B] cursor-pointer"
+                              />
+                              <div>
+                                <span className="text-sm font-semibold text-slate-700 block leading-none">Booklet Fee</span>
+                                <span className="text-[10px] text-slate-400 font-medium uppercase mt-0.5 inline-block">Registration / Printed Material</span>
+                              </div>
+                            </label>
+                            <div className="flex items-center space-x-2">
+                              <span className="text-xs font-mono text-slate-400">₨</span>
+                              <input
+                                type="number"
+                                value={bookletChecked ? bookletAmount : ''}
+                                disabled={!bookletChecked}
+                                onChange={(e) => {
+                                  setBookletAmount(Number(e.target.value));
                                   setReceiptPreview(null);
                                 }}
                                 className="w-28 px-3 py-1.5 rounded border border-slate-200 focus:border-[#1B2D5B] focus:outline-none bg-[#F4F6FB] text-xs font-semibold text-right text-slate-700 disabled:bg-slate-100/55 disabled:text-slate-400"
@@ -2009,7 +2049,7 @@ export default function App() {
                         )}
                         {receiptPreview.transportPaid > 0 && (
                           <div className="flex justify-between">
-                            <span>Bus Transport Fare Portion</span>
+                            <span>Adm/Prom Fee Portion</span>
                             <span className="font-mono font-semibold text-slate-800">₨ {receiptPreview.transportPaid.toLocaleString()}</span>
                           </div>
                         )}
@@ -2017,6 +2057,12 @@ export default function App() {
                           <div className="flex justify-between">
                             <span>Assessment & Terminal Exam Fee</span>
                             <span className="font-mono font-semibold text-slate-800">₨ {receiptPreview.examPaid.toLocaleString()}</span>
+                          </div>
+                        )}
+                        {receiptPreview.bookletPaid > 0 && (
+                          <div className="flex justify-between">
+                            <span>Booklet Fee</span>
+                            <span className="font-mono font-semibold text-slate-800">₨ {receiptPreview.bookletPaid.toLocaleString()}</span>
                           </div>
                         )}
                       </div>
@@ -2567,7 +2613,7 @@ export default function App() {
                       )}
                       {printReceiptData.transportPaid > 0 && (
                         <div className="flex justify-between">
-                          <span className="text-slate-500">Bus Transport Ride Fare Portion</span>
+                          <span className="text-slate-500">Adm/Prom Fee Portion</span>
                           <span className="font-mono font-semibold text-slate-800">₨ {printReceiptData.transportPaid.toLocaleString()}</span>
                         </div>
                       )}
@@ -2575,6 +2621,12 @@ export default function App() {
                         <div className="flex justify-between">
                           <span className="text-slate-500">Assessment & Terminal Exam Fee Portion</span>
                           <span className="font-mono font-semibold text-slate-800">₨ {printReceiptData.examPaid.toLocaleString()}</span>
+                        </div>
+                      )}
+                      {printReceiptData.bookletPaid > 0 && (
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Booklet Fee Portion</span>
+                          <span className="font-mono font-semibold text-slate-800">₨ {printReceiptData.bookletPaid.toLocaleString()}</span>
                         </div>
                       )}
                     </div>
