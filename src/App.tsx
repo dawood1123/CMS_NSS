@@ -258,11 +258,11 @@ export default function App() {
   const [tuitionChecked, setTuitionChecked] = useState<boolean>(true);
   const [tuitionAmount, setTuitionAmount] = useState<number>(3500);
   const [transportChecked, setTransportChecked] = useState<boolean>(false);
-  const [transportAmount, setTransportAmount] = useState<number>(1200);
+  const [transportAmount, setTransportAmount] = useState<number>(3000);
   const [examChecked, setExamChecked] = useState<boolean>(false);
-  const [examAmount, setExamAmount] = useState<number>(800);
+  const [examAmount, setExamAmount] = useState<number>(500);
   const [bookletChecked, setBookletChecked] = useState<boolean>(false);
-  const [bookletAmount, setBookletAmount] = useState<number>(500);
+  const [bookletAmount, setBookletAmount] = useState<number>(600);
 
   // Receipt numbering with auto-generated state synced with Firebase / local storage fallback
   const [receiptSequence, setReceiptSequence] = useState<number>(1);
@@ -633,11 +633,11 @@ export default function App() {
     setTuitionChecked(true);
     setTuitionAmount(3500);
     setTransportChecked(false);
-    setTransportAmount(1200);
+    setTransportAmount(3000);
     setExamChecked(false);
-    setExamAmount(800);
+    setExamAmount(500);
     setBookletChecked(false);
-    setBookletAmount(500);
+    setBookletAmount(600);
     setFeeMonth('May'); // reset available
     setReceiptPreview(null);
   };
