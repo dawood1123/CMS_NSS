@@ -79,6 +79,30 @@ const getCurrentMonthName = () => {
   return monthNames[d.getMonth()];
 };
 
+const getAdmissionYearFromStudent = (student: Student) => {
+  const year = new Date(student.admissionDate).getFullYear();
+  return Number.isFinite(year) ? year : new Date().getFullYear();
+};
+
+const getStudentSequenceFromId = (studentId: string) => {
+  const compactMatch = studentId.match(/^(\d{2})(\d{4})$/);
+  if (compactMatch) {
+    return Number.parseInt(compactMatch[2], 10);
+  }
+
+  const legacyMatch = studentId.match(/^STU-(\d{4})-(\d{3})$/i);
+  if (legacyMatch) {
+    return Number.parseInt(legacyMatch[2], 10);
+  }
+
+  return 0;
+};
+
+const buildStudentId = (admissionYear: number, sequence: number) => {
+  const yearPrefix = String(admissionYear).slice(-2);
+  return `${yearPrefix}${String(sequence).padStart(4, '0')}`;
+};
+
 export default function App() {
   // --- AUTHENTICATION STATE ---
   const [currentUser, setCurrentUser] = useState<{ email: string; role: 'super_admin' | 'regular_admin' } | null>(() => {
@@ -460,10 +484,16 @@ export default function App() {
       return;
     }
 
-    // Auto-generate student ID: STU-[CurrentYear]-(next sequential number)
-    const currentYear = new Date().getFullYear();
-    const nextSeq = students.length + 1;
-    const formattedId = `STU-${currentYear}-${nextSeq.toString().padStart(3, '0')}`;
+    // Auto-generate student ID: YYNNNN based on the admission year.
+    const admissionYear = new Date(admAdmissionDate).getFullYear();
+    const nextSeq = students.reduce((highest, student) => {
+      if (getAdmissionYearFromStudent(student) !== admissionYear) {
+        return highest;
+      }
+
+      return Math.max(highest, getStudentSequenceFromId(student.id));
+    }, 0) + 1;
+    const formattedId = buildStudentId(admissionYear, nextSeq);
 
     // Construct new student
     const newStudent: Student = {
@@ -1724,7 +1754,7 @@ export default function App() {
                                   setFeeStudentId(e.target.value);
                                   setReceiptPreview(null); // delete preview as ID has changed
                                 }}
-                                placeholder="e.g. STU-2026-001"
+                                placeholder="e.g. 260001"
                                 className="w-full px-4 py-2.5 rounded-lg border border-slate-200 focus:border-[#1B2D5B] focus:ring-1 focus:ring-[#1B2D5B] focus:outline-none bg-slate-50 font-mono font-semibold text-sm placeholder:font-sans placeholder:text-slate-400 uppercase text-slate-800 transition-all shadow-sm"
                                 required
                               />
@@ -1762,7 +1792,7 @@ export default function App() {
                           ) : (
                             <div className="p-6 border border-dashed border-slate-200 bg-slate-50/30 rounded-xl h-full flex flex-col justify-center items-center text-center">
                               <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Awaiting Student ID</p>
-                              <p className="text-[10px] text-slate-400 font-medium max-w-sm mt-1 leading-normal">Enter a valid Student ID (e.g. STU-2026-001) to automatically retrieve record details.</p>
+                              <p className="text-[10px] text-slate-400 font-medium max-w-sm mt-1 leading-normal">Enter a valid Student ID (e.g. 260001) to automatically retrieve record details.</p>
                             </div>
                           )}
                         </div>
