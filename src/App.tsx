@@ -102,6 +102,24 @@ export default function App() {
   const [students, setStudents] = useState<Student[]>(INITIAL_STUDENTS);
   const [payments, setPayments] = useState<FeePayment[]>(INITIAL_ALL_PAYMENTS);
   const [activeTab, setActiveTab] = useState<'dashboard' | 'fee_submission' | 'student_list' | 'new_admission'>('dashboard');
+  const [currentDashboardDate, setCurrentDashboardDate] = useState<string>(getTodayDateString());
+
+  useEffect(() => {
+    const syncDashboardDate = () => {
+      setCurrentDashboardDate(getTodayDateString());
+    };
+
+    syncDashboardDate();
+
+    const now = new Date();
+    const nextMidnight = new Date(now);
+    nextMidnight.setHours(24, 0, 0, 0);
+    const timeoutId = window.setTimeout(syncDashboardDate, nextMidnight.getTime() - now.getTime());
+
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
+  }, []);
 
   // --- REAL-TIME FIREBASE SYNCRONIZATION & SEEDING ---
   useEffect(() => {
@@ -758,9 +776,9 @@ export default function App() {
 
   const recentSubmissionsList = useMemo(() => {
     return payments
+      .filter(payment => payment.paymentDate === currentDashboardDate)
       .slice()
       .sort((a, b) => new Date(b.paymentDate).getTime() - new Date(a.paymentDate).getTime())
-      .slice(0, 5)
       .map(p => {
         const student = students.find(s => s.id === p.studentId);
         return {
@@ -770,7 +788,13 @@ export default function App() {
           section: student ? student.section : 'N/A'
         };
       });
-  }, [payments, students]);
+  }, [payments, students, currentDashboardDate]);
+
+  const todayPaymentsTotal = useMemo(() => {
+    return payments
+      .filter(payment => payment.paymentDate === currentDashboardDate)
+      .reduce((sum, payment) => sum + payment.totalPaid, 0);
+  }, [payments, currentDashboardDate]);
 
   if (!currentUser) {
     return (
@@ -1563,8 +1587,8 @@ export default function App() {
               <div className="bg-white border border-slate-100 shadow-sm rounded-xl overflow-hidden">
                 <div className="p-6 border-b border-slate-100 flex items-center justify-between">
                   <div>
-                    <h3 className="text-sm font-bold text-[#1B2D5B] uppercase tracking-wider">Recent Fee Settlements Tracker</h3>
-                    <p className="text-[11px] text-slate-400 mt-0.5 font-medium">Real-time log of the last 5 invoices processed through our system</p>
+                    <h3 className="text-sm font-bold text-[#1B2D5B] uppercase tracking-wider">Daily Payment History</h3>
+                    <p className="text-[11px] text-slate-400 mt-0.5 font-medium">Payments received today only, refreshed automatically by the current date</p>
                   </div>
                   {currentUser?.role === 'super_admin' && (
                     <button
@@ -1581,7 +1605,7 @@ export default function App() {
                 {recentSubmissionsList.length === 0 ? (
                   <div className="p-12 text-center text-slate-450 space-y-4">
                     <FileSpreadsheet className="w-12 h-12 mx-auto text-slate-300" />
-                    <p className="text-xs uppercase tracking-wider text-slate-400 font-semibold">No payment transaction records found</p>
+                    <p className="text-xs uppercase tracking-wider text-slate-400 font-semibold">No payments received today</p>
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
@@ -1644,6 +1668,11 @@ export default function App() {
                     </table>
                   </div>
                 )}
+
+                <div className="border-t border-slate-100 bg-[#F4F6FB] px-6 py-4 flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500">
+                  <span>Total Received Today</span>
+                  <span className="text-[#1B2D5B] font-mono text-sm normal-case tracking-normal">₨ {todayPaymentsTotal.toLocaleString()}</span>
+                </div>
               </div>
 
             </motion.div>
