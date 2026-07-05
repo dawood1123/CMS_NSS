@@ -41,6 +41,11 @@ export interface Student {
       receiptNo: string;
       paymentDate: string;
       paymentMethod: string;
+      // Partial payment fields (Tuition Fee only) — optional for backward compatibility
+      partiallyPaid?: boolean;      // true if tuition fee not fully settled
+      tuitionTotal?: number;         // full tuition fee expected for the month
+      tuitionPaid?: number;          // tuition amount received so far
+      tuitionRemaining?: number;     // tuitionTotal - tuitionPaid (outstanding balance)
     };
   };
 }
