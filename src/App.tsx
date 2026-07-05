@@ -61,11 +61,11 @@ const getTodayDateString = () => {
 };
 
 const getTodayDisplayString = () => {
-  const options: Intl.DateTimeFormatOptions = { 
-    weekday: 'long', 
-    year: 'numeric', 
-    month: 'long', 
-    day: 'numeric' 
+  const options: Intl.DateTimeFormatOptions = {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric'
   };
   return new Date().toLocaleDateString('en-US', options);
 };
@@ -567,27 +567,27 @@ export default function App() {
     // Build the updated paidMonths entry
     const updatedMonthEntry = isFullyPaid
       ? {
-          paid: true,
-          partiallyPaid: false,
-          amountPaid: totalCalculatedFee + (partialPaymentInfo ? (existingMonthRecord?.amountPaid ?? 0) : 0),
-          tuitionTotal: tuitionAmount,
-          tuitionPaid: tuitionAmount,
-          tuitionRemaining: 0,
-          receiptNo: currentReceiptNo,
-          paymentDate: paymentDate,
-          paymentMethod: paymentMethod
-        }
+        paid: true,
+        partiallyPaid: false,
+        amountPaid: totalCalculatedFee + (partialPaymentInfo ? (existingMonthRecord?.amountPaid ?? 0) : 0),
+        tuitionTotal: tuitionAmount,
+        tuitionPaid: tuitionAmount,
+        tuitionRemaining: 0,
+        receiptNo: currentReceiptNo,
+        paymentDate: paymentDate,
+        paymentMethod: paymentMethod
+      }
       : {
-          paid: false,
-          partiallyPaid: true,
-          amountPaid: totalCalculatedFee + (existingMonthRecord?.amountPaid ?? 0),
-          tuitionTotal: tuitionAmount,
-          tuitionPaid: cumulativeTuitionPaid,
-          tuitionRemaining: tuitionAmount - cumulativeTuitionPaid,
-          receiptNo: currentReceiptNo,
-          paymentDate: paymentDate,
-          paymentMethod: paymentMethod
-        };
+        paid: false,
+        partiallyPaid: true,
+        amountPaid: totalCalculatedFee + (existingMonthRecord?.amountPaid ?? 0),
+        tuitionTotal: tuitionAmount,
+        tuitionPaid: cumulativeTuitionPaid,
+        tuitionRemaining: tuitionAmount - cumulativeTuitionPaid,
+        receiptNo: currentReceiptNo,
+        paymentDate: paymentDate,
+        paymentMethod: paymentMethod
+      };
 
     if (isFirebaseConfigured) {
       try {
@@ -946,8 +946,8 @@ export default function App() {
                 setSelectedStudentDetailId(null);
               }}
               className={`w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-full text-[11px] font-semibold uppercase tracking-wider transition-all duration-150 ${activeTab === 'dashboard' && !selectedStudentDetailId
-                  ? 'bg-white text-[#1B2D5B] shadow-sm'
-                  : 'text-white/80 hover:bg-white/10 hover:text-white'
+                ? 'bg-white text-[#1B2D5B] shadow-sm'
+                : 'text-white/80 hover:bg-white/10 hover:text-white'
                 }`}
             >
               <Grid className="w-4 h-4 shrink-0" />
@@ -962,8 +962,8 @@ export default function App() {
                   setSelectedStudentDetailId(null);
                 }}
                 className={`w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-full text-[11px] font-semibold uppercase tracking-wider transition-all duration-150 ${activeTab === 'fee_submission' && !selectedStudentDetailId
-                    ? 'bg-white text-[#1B2D5B] shadow-sm'
-                    : 'text-white/80 hover:bg-white/10 hover:text-white'
+                  ? 'bg-white text-[#1B2D5B] shadow-sm'
+                  : 'text-white/80 hover:bg-white/10 hover:text-white'
                   }`}
               >
                 <ReceiptText className="w-4 h-4 shrink-0" />
@@ -978,8 +978,8 @@ export default function App() {
                 setSelectedStudentDetailId(null); // Clean view list
               }}
               className={`w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-full text-[11px] font-semibold uppercase tracking-wider transition-all duration-150 ${activeTab === 'student_list' && !selectedStudentDetailId
-                  ? 'bg-white text-[#1B2D5B] shadow-sm'
-                  : 'text-white/80 hover:bg-white/10 hover:text-white'
+                ? 'bg-white text-[#1B2D5B] shadow-sm'
+                : 'text-white/80 hover:bg-white/10 hover:text-white'
                 }`}
             >
               <GraduationCap className="w-4 h-4 shrink-0" />
@@ -994,8 +994,8 @@ export default function App() {
                   setSelectedStudentDetailId(null);
                 }}
                 className={`w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-full text-[11px] font-semibold uppercase tracking-wider transition-all duration-150 ${activeTab === 'new_admission' && !selectedStudentDetailId
-                    ? 'bg-white text-[#1B2D5B] shadow-sm'
-                    : 'text-white/80 hover:bg-white/10 hover:text-white'
+                  ? 'bg-white text-[#1B2D5B] shadow-sm'
+                  : 'text-white/80 hover:bg-white/10 hover:text-white'
                   }`}
               >
                 <UserPlus className="w-4 h-4 shrink-0" />
@@ -1100,8 +1100,8 @@ export default function App() {
             >
               <div
                 className={`p-4 rounded-xl border flex items-start space-x-3 shadow-md ${toastMessage.type === 'success'
-                    ? 'bg-emerald-50 border-emerald-100 text-emerald-800'
-                    : 'bg-blue-50 border-blue-100 text-blue-900'
+                  ? 'bg-emerald-50 border-emerald-100 text-emerald-800'
+                  : 'bg-blue-50 border-blue-100 text-blue-900'
                   }`}
               >
                 <CheckCircle className={`w-5 h-5 shrink-0 select-none mt-0.5 ${toastMessage.type === 'success' ? 'text-emerald-600' : 'text-[#1B2D5B]'}`} />
@@ -1249,13 +1249,12 @@ export default function App() {
                         return (
                           <div
                             key={month}
-                            className={`p-3.5 rounded-xl border flex flex-col justify-between text-left transition-all ${
-                              isPaid
+                            className={`p-3.5 rounded-xl border flex flex-col justify-between text-left transition-all ${isPaid
                                 ? 'bg-emerald-50/50 border-emerald-100 text-emerald-800 shadow-sm h-24'
                                 : isPartial
                                   ? 'bg-amber-50/60 border-amber-200 text-amber-800 shadow-sm h-28'
                                   : 'bg-slate-50 border-slate-100 text-slate-500 h-24'
-                            }`}
+                              }`}
                           >
                             <span className="text-xs font-semibold text-slate-700">{month}</span>
 
@@ -1754,16 +1753,27 @@ export default function App() {
                             Fee Month Selector <span className="text-rose-500 font-bold">*</span>
                           </label>
                           <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                          {ALL_MONTHS.map(month => {
-                              const isRestrictedDefault = ['January', 'February', 'March', 'April'].includes(month);
+                            {ALL_MONTHS.map(month => {
 
                               // Check if matched student has already FULLY paid it
                               const monthRecord = matchedSubmissionStudent?.paidMonths[month];
                               const studentSpecificPaid = monthRecord?.paid === true && !monthRecord?.partiallyPaid;
                               const isPartialMonth = monthRecord?.partiallyPaid === true && !monthRecord?.paid;
 
-                              // Lock only fully paid months (including default restricted ones)
-                              const isLocked = Boolean(isRestrictedDefault || (matchedSubmissionStudent && studentSpecificPaid));
+                              // Auto-lock months before admission month for the matched student
+                              const monthIndex = ALL_MONTHS.indexOf(month); // 0=Jan ... 11=Dec
+                              let admissionMonthIndex = -1;
+                              if (matchedSubmissionStudent?.admissionDate) {
+                                // admissionDate is stored as 'YYYY-MM-DD'
+                                const admDate = new Date(matchedSubmissionStudent.admissionDate);
+                                admissionMonthIndex = admDate.getMonth(); // 0-indexed, same as ALL_MONTHS
+                              }
+                              const isBeforeAdmission = admissionMonthIndex > 0 && monthIndex < admissionMonthIndex;
+
+                              // Lock: fully paid OR before admission date
+                              const isLockedPaid = Boolean(matchedSubmissionStudent && studentSpecificPaid);
+                              const isLockedAdmission = isBeforeAdmission;
+                              const isLocked = isLockedPaid || isLockedAdmission;
 
                               const isSelected = feeMonth === month;
 
@@ -1783,26 +1793,29 @@ export default function App() {
                                       setReceivedTuitionAmount(tuitionAmount);
                                     }
                                   }}
-                                  className={`px-3 py-2.5 rounded-full text-xs font-semibold transition-all duration-150 border uppercase tracking-wider flex items-center justify-center space-x-1 select-none ${isLocked
-                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-100 cursor-not-allowed font-medium'
-                                      : isPartialMonth
-                                        ? isSelected
-                                          ? 'bg-amber-500 border-amber-500 text-white shadow-sm cursor-pointer'
-                                          : 'bg-amber-50 border-amber-300 text-amber-700 hover:bg-amber-100 cursor-pointer'
-                                        : isSelected
-                                          ? 'bg-[#1B2D5B] border-[#1B2D5B] text-white shadow-sm cursor-pointer'
-                                          : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer'
+                                  className={`px-3 py-2.5 rounded-full text-xs font-semibold transition-all duration-150 border uppercase tracking-wider flex items-center justify-center space-x-1 select-none ${isLockedAdmission
+                                      ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed font-medium opacity-60'
+                                      : isLockedPaid
+                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-100 cursor-not-allowed font-medium'
+                                        : isPartialMonth
+                                          ? isSelected
+                                            ? 'bg-amber-500 border-amber-500 text-white shadow-sm cursor-pointer'
+                                            : 'bg-amber-50 border-amber-300 text-amber-700 hover:bg-amber-100 cursor-pointer'
+                                          : isSelected
+                                            ? 'bg-[#1B2D5B] border-[#1B2D5B] text-white shadow-sm cursor-pointer'
+                                            : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer'
                                     }`}
                                 >
                                   <span>{month.substring(0, 3)}</span>
-                                  {isLocked && <Check className="w-3 h-3 text-emerald-600 stroke-[3.5]" />}
+                                  {isLockedPaid && <Check className="w-3 h-3 text-emerald-600 stroke-[3.5]" />}
+                                  {isLockedAdmission && <span className="text-[8px] font-bold leading-none">🔒</span>}
                                   {isPartialMonth && !isSelected && <span className="w-2 h-2 rounded-full bg-amber-400 inline-block ml-0.5" />}
                                   {isPartialMonth && isSelected && <span className="text-[8px] font-bold">½</span>}
                                 </button>
                               );
                             })}
                           </div>
-                          <div className="flex items-center gap-4 text-[11px] text-slate-400 font-medium leading-normal mt-2">
+                          <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-400 font-medium leading-normal mt-2">
                             <span className="flex items-center gap-1.5">
                               <span className="p-0.5 rounded-full bg-emerald-400 inline-block shrink-0"></span>
                               <span>Fully Paid (locked)</span>
@@ -1810,6 +1823,10 @@ export default function App() {
                             <span className="flex items-center gap-1.5">
                               <span className="p-0.5 rounded-full bg-amber-400 inline-block shrink-0"></span>
                               <span>Partially Paid (balance due)</span>
+                            </span>
+                            <span className="flex items-center gap-1.5">
+                              <span className="text-[10px]">🔒</span>
+                              <span>Before admission date</span>
                             </span>
                           </div>
                         </div>
@@ -1828,8 +1845,23 @@ export default function App() {
                               }}
                               className="w-full px-4 py-2.5 rounded-lg border border-slate-200 focus:border-[#1B2D5B] focus:ring-1 focus:ring-[#1B2D5B] focus:outline-none bg-slate-50 text-sm font-semibold text-slate-700 shadow-sm"
                             >
-                              <option value="2026">2026 (Active Year)</option>
-                              <option value="2027">2027 (Advance Year)</option>
+                              {(() => {
+                                const currentYear = new Date().getFullYear();
+                                const years = [];
+                                // Last year, current year, and 5 upcoming years
+                                for (let y = currentYear - 1; y <= currentYear + 5; y++) {
+                                  years.push(y);
+                                }
+                                return years.map(y => (
+                                  <option key={y} value={y}>
+                                    {y === currentYear - 1
+                                      ? `${y} (Previous Year)`
+                                      : y === currentYear
+                                        ? `${y} (Active Year)`
+                                        : `${y} (Upcoming Year)`}
+                                  </option>
+                                ));
+                              })()}
                             </select>
                           </div>
 
@@ -1941,18 +1973,27 @@ export default function App() {
                                       className="w-24 px-3 py-1.5 rounded border border-slate-200 focus:border-amber-400 focus:ring-1 focus:ring-amber-300 focus:outline-none bg-white text-xs font-semibold text-right text-slate-700"
                                     />
                                   </div>
-                                  {/* Remaining Badge */}
-                                  {receivedTuitionAmount < tuitionAmount && receivedTuitionAmount > 0 ? (
-                                    <div className="flex flex-col items-end">
-                                      <span className="text-[10px] text-amber-700 font-semibold uppercase tracking-wide">Remaining</span>
-                                      <span className="font-mono font-bold text-amber-800 text-xs">₨ {(tuitionAmount - receivedTuitionAmount).toLocaleString()}</span>
-                                    </div>
-                                  ) : receivedTuitionAmount >= tuitionAmount ? (
-                                    <div className="flex flex-col items-end">
-                                      <span className="text-[10px] text-emerald-700 font-semibold uppercase tracking-wide">Full Amount</span>
-                                      <span className="font-mono font-bold text-emerald-800 text-xs">✓ Cleared</span>
-                                    </div>
-                                  ) : null}
+                                  {/* Remaining Badge — accounts for any previously paid partial amount */}
+                                  {(() => {
+                                    const alreadyPaid = partialPaymentInfo?.tuitionPaid ?? 0;
+                                    const effectiveRemaining = tuitionAmount - (alreadyPaid + receivedTuitionAmount);
+                                    if (receivedTuitionAmount > 0 && effectiveRemaining > 0) {
+                                      return (
+                                        <div className="flex flex-col items-end">
+                                          <span className="text-[10px] text-amber-700 font-semibold uppercase tracking-wide">Remaining</span>
+                                          <span className="font-mono font-bold text-amber-800 text-xs">₨ {effectiveRemaining.toLocaleString()}</span>
+                                        </div>
+                                      );
+                                    } else if (receivedTuitionAmount > 0 && effectiveRemaining <= 0) {
+                                      return (
+                                        <div className="flex flex-col items-end">
+                                          <span className="text-[10px] text-emerald-700 font-semibold uppercase tracking-wide">Full Amount</span>
+                                          <span className="font-mono font-bold text-emerald-800 text-xs">✓ Cleared</span>
+                                        </div>
+                                      );
+                                    }
+                                    return null;
+                                  })()}
                                 </div>
                               </div>
                             )}
@@ -2069,12 +2110,19 @@ export default function App() {
                             </div>
                           </div>
 
-                          {/* Partial indicator in summary panel */}
-                          {tuitionChecked && receivedTuitionAmount < tuitionAmount && receivedTuitionAmount > 0 && (
-                            <div className="mt-2 text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg">
-                              ½ Partial — ₨ {(tuitionAmount - receivedTuitionAmount).toLocaleString()} tuition remaining
-                            </div>
-                          )}
+                          {/* Partial indicator in summary panel — accounts for previous partial payment */}
+                          {tuitionChecked && receivedTuitionAmount > 0 && (() => {
+                            const alreadyPaid = partialPaymentInfo?.tuitionPaid ?? 0;
+                            const effectiveRemaining = tuitionAmount - (alreadyPaid + receivedTuitionAmount);
+                            if (effectiveRemaining > 0) {
+                              return (
+                                <div className="mt-2 text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg">
+                                  ½ Partial — ₨ {effectiveRemaining.toLocaleString()} tuition remaining
+                                </div>
+                              );
+                            }
+                            return null;
+                          })()}
 
                           <div className="text-[10px] text-slate-400 font-mono mt-2">
                             Auto calculations live
