@@ -347,22 +347,11 @@ export default function App() {
     // Start with default/initial paidMonths for 2026
     const baseMonths = { ...matchedSubmissionStudent.paidMonths };
 
-    // If the selected year is NOT 2026, we only lock Jan-Apr by default, but May-Dec are unpaid (empty)
+    // If the selected year is NOT 2026, we clear all default paidMonths.
+    // They will only be loaded if there are actual payments in the payments database for that year.
     if (feeYear !== 2026) {
       ALL_MONTHS.forEach(m => {
-        if (['January', 'February', 'March', 'April'].includes(m)) {
-          // Keep January-April locked/paid by default
-          baseMonths[m] = {
-            paid: true,
-            amountPaid: 3500,
-            receiptNo: `RCP-${feeYear}-DEFAULT`,
-            paymentDate: `${feeYear}-01-01`,
-            paymentMethod: 'Cash'
-          };
-        } else {
-          // Clear everything else
-          delete baseMonths[m];
-        }
+        delete baseMonths[m];
       });
     }
 
@@ -477,9 +466,45 @@ export default function App() {
   // Class list options
   const classGrades = ['New Nursery', 'Red Nursery', 'Prep Yellow', 'Prep Pink', 'Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8'];
 
-  // Determine standard payment status per student (Paid if current month 'May' is paid)
-  const isStudentMayPaid = (student: Student) => {
-    return student.paidMonths['May']?.paid || false;
+  const currentMonthName = getCurrentMonthName();
+  const currentYearVal = new Date().getFullYear();
+
+  // Dynamic Month Status Checker for a student in a specific year and month
+  const getStudentMonthStatus = (student: Student, month: string, year: number) => {
+    // 1. Check if the month is before student's admission date (LOCKED / INACTIVE)
+    const monthIndex = ALL_MONTHS.indexOf(month);
+    let admissionMonthIndex = -1;
+    let admissionYear = -1;
+    if (student.admissionDate) {
+      const admDate = new Date(student.admissionDate);
+      admissionMonthIndex = admDate.getMonth();
+      admissionYear = admDate.getFullYear();
+    }
+    const isBeforeAdmission = admissionYear > 0 && (
+      year < admissionYear || 
+      (year === admissionYear && monthIndex < admissionMonthIndex)
+    );
+
+    if (isBeforeAdmission) {
+      return 'INACTIVE';
+    }
+
+    // 2. Check payments database for this student, month, and year
+    const paymentsForMonth = payments.filter(
+      p => p.studentId === student.id && p.academicYear === year && p.month === month
+    );
+
+    if (paymentsForMonth.length > 0) {
+      const totalTuitionPaid = paymentsForMonth.reduce((sum, pm) => sum + pm.tuitionFee, 0);
+      const standardTuition = 3500;
+      if (totalTuitionPaid >= standardTuition) {
+        return 'PAID';
+      } else if (totalTuitionPaid > 0) {
+        return 'PARTIAL';
+      }
+    }
+
+    return 'PENDING';
   };
 
   // --- WINDOW 3: FEE PAYMENT HISTORY LOGS ---
@@ -492,6 +517,49 @@ export default function App() {
     return payments.filter(p => p.studentId === selectedStudentDetailId)
       .sort((a, b) => new Date(b.paymentDate).getTime() - new Date(a.paymentDate).getTime());
   }, [selectedStudentDetailId, payments]);
+
+  const selectedStudentResolvedMonths = useMemo(() => {
+    if (!selectedStudentDetailed) return {};
+    
+    const baseMonths = { ...selectedStudentDetailed.paidMonths };
+    const studentPaymentsFor2026 = payments.filter(p => p.studentId === selectedStudentDetailed.id && p.academicYear === 2026);
+    
+    studentPaymentsFor2026.forEach(p => {
+      const month = p.month;
+      const monthlyTuitionPayments = studentPaymentsFor2026.filter(pm => pm.month === month);
+      const totalTuitionPaid = monthlyTuitionPayments.reduce((sum, pm) => sum + pm.tuitionFee, 0);
+      const totalPaidOverall = monthlyTuitionPayments.reduce((sum, pm) => sum + pm.totalPaid, 0);
+      const standardTuition = 3500;
+      
+      if (totalTuitionPaid >= standardTuition) {
+        baseMonths[month] = {
+          paid: true,
+          partiallyPaid: false,
+          amountPaid: totalPaidOverall,
+          tuitionTotal: standardTuition,
+          tuitionPaid: standardTuition,
+          tuitionRemaining: 0,
+          receiptNo: p.receiptNo,
+          paymentDate: p.paymentDate,
+          paymentMethod: p.paymentMethod
+        };
+      } else {
+        baseMonths[month] = {
+          paid: false,
+          partiallyPaid: true,
+          amountPaid: totalPaidOverall,
+          tuitionTotal: standardTuition,
+          tuitionPaid: totalTuitionPaid,
+          tuitionRemaining: standardTuition - totalTuitionPaid,
+          receiptNo: p.receiptNo,
+          paymentDate: p.paymentDate,
+          paymentMethod: p.paymentMethod
+        };
+      }
+    });
+
+    return baseMonths;
+  }, [selectedStudentDetailed, payments]);
 
   // --- WINDOW 4: ADMISSION FORM STATE ---
   const [admFullName, setAdmFullName] = useState<string>('');
@@ -787,7 +855,7 @@ export default function App() {
     setExamAmount(500);
     setBookletChecked(false);
     setBookletAmount(600);
-    setFeeMonth('May'); // reset available
+    setFeeMonth(getCurrentMonthName()); // reset dynamically to current month
     setReceiptPreview(null);
 
   };
@@ -827,8 +895,8 @@ export default function App() {
   };
 
   // --- DASHBOARD CALCULATIONS ---
-  const unpaidStudentsForMay = useMemo(() => students.filter(s => !isStudentMayPaid(s)), [students]);
-  const paidStudentsForMay = useMemo(() => students.filter(s => isStudentMayPaid(s)), [students]);
+  const unpaidStudentsForCurrentMonth = useMemo(() => students.filter(s => getStudentMonthStatus(s, currentMonthName, currentYearVal) === 'PENDING' || getStudentMonthStatus(s, currentMonthName, currentYearVal) === 'PARTIAL'), [students, payments, currentMonthName, currentYearVal]);
+  const paidStudentsForCurrentMonth = useMemo(() => students.filter(s => getStudentMonthStatus(s, currentMonthName, currentYearVal) === 'PAID'), [students, payments, currentMonthName, currentYearVal]);
 
   const getExpectedFeeForStudent = (student: Student) => {
     const lastMonthPaid = Object.keys(student.paidMonths).pop();
@@ -843,18 +911,19 @@ export default function App() {
   }, [payments]);
 
   const totalFeesPending = useMemo(() => {
-    return unpaidStudentsForMay.reduce((sum, s) => sum + getExpectedFeeForStudent(s), 0);
-  }, [unpaidStudentsForMay]);
+    return unpaidStudentsForCurrentMonth.reduce((sum, s) => sum + getExpectedFeeForStudent(s), 0);
+  }, [unpaidStudentsForCurrentMonth]);
 
   const monthlyCollectionData = useMemo(() => {
-    const targetMonths = ['January', 'February', 'March', 'April', 'May'];
+    const currentMonthIndex = ALL_MONTHS.indexOf(currentMonthName);
+    const targetMonths = currentMonthIndex >= 0 ? ALL_MONTHS.slice(0, currentMonthIndex + 1) : ['January', 'February', 'March', 'April', 'May'];
     return targetMonths.map(m => {
       const total = payments
-        .filter(p => p.month === m && p.academicYear === 2026)
+        .filter(p => p.month === m && p.academicYear === currentYearVal)
         .reduce((sum, p) => sum + p.totalPaid, 0);
       return { month: m, total };
     });
-  }, [payments]);
+  }, [payments, currentMonthName, currentYearVal]);
 
   const recentSubmissionsList = useMemo(() => {
     return payments
@@ -1348,7 +1417,7 @@ export default function App() {
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
                       {ALL_MONTHS.map(month => {
-                        const feeDetail = selectedStudentDetailed.paidMonths[month];
+                        const feeDetail = selectedStudentResolvedMonths[month];
                         const isPaid = feeDetail?.paid === true && !feeDetail?.partiallyPaid;
                         const isPartial = feeDetail?.partiallyPaid === true && !feeDetail?.paid;
 
@@ -1495,10 +1564,10 @@ export default function App() {
                   <div className="space-y-1">
                     <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Paid Students</span>
                     <div className="text-xl font-bold text-emerald-600 tracking-tight">
-                      {paidStudentsForMay.length} <span className="text-xs text-slate-400 font-medium">/ {students.length}</span>
+                      {paidStudentsForCurrentMonth.length} <span className="text-xs text-slate-400 font-medium">/ {students.length}</span>
                     </div>
                     <span className="text-[10px] font-semibold text-slate-500 block mt-1">
-                      May Payment Cleared ({Math.round((paidStudentsForMay.length / (students.length || 1)) * 100)}%)
+                      {currentMonthName} Payment Cleared ({Math.round((paidStudentsForCurrentMonth.length / (students.length || 1)) * 100)}%)
                     </span>
                   </div>
                   <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
@@ -1511,10 +1580,10 @@ export default function App() {
                   <div className="space-y-1">
                     <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Pending Accounts</span>
                     <div className="text-xl font-bold text-amber-600 tracking-tight">
-                      {unpaidStudentsForMay.length} <span className="text-xs text-slate-400 font-medium">/ {students.length}</span>
+                      {unpaidStudentsForCurrentMonth.length} <span className="text-xs text-slate-400 font-medium">/ {students.length}</span>
                     </div>
                     <span className="text-[10px] font-semibold text-slate-500 block mt-1">
-                      May Overdue Billings ({Math.round((unpaidStudentsForMay.length / (students.length || 1)) * 100)}%)
+                      {currentMonthName} Overdue Billings ({Math.round((unpaidStudentsForCurrentMonth.length / (students.length || 1)) * 100)}%)
                     </span>
                   </div>
                   <div className="p-3 bg-amber-50 text-amber-600 rounded-xl">
@@ -1530,7 +1599,7 @@ export default function App() {
                 {/* Ratio Pie/Donut Chart Area */}
                 <div className="lg:col-span-4 bg-white border border-slate-100 rounded-xl p-6 shadow-xs flex flex-col justify-between">
                   <div>
-                    <h3 className="text-sm font-bold text-[#1B2D5B] uppercase tracking-wider">Payment Ratio (May)</h3>
+                    <h3 className="text-sm font-bold text-[#1B2D5B] uppercase tracking-wider">Payment Ratio ({currentMonthName})</h3>
                     <p className="text-[11px] text-slate-400 mt-0.5 font-medium">Settled accounts vs outstanding invoices ratio</p>
                   </div>
 
@@ -1553,7 +1622,7 @@ export default function App() {
                         className="stroke-emerald-500 fill-none transition-all duration-500"
                         strokeWidth="14"
                         strokeDasharray={2 * Math.PI * 60}
-                        strokeDashoffset={2 * Math.PI * 60 * (1 - (paidStudentsForMay.length / (students.length || 1)))}
+                        strokeDashoffset={2 * Math.PI * 60 * (1 - (paidStudentsForCurrentMonth.length / (students.length || 1)))}
                         strokeLinecap="round"
                       />
                       {/* Pending Segment Arc circle */}
@@ -1564,18 +1633,18 @@ export default function App() {
                         className="stroke-rose-400 fill-none transition-all duration-500"
                         strokeWidth="14"
                         strokeDasharray={2 * Math.PI * 60}
-                        strokeDashoffset={2 * Math.PI * 60 * (1 - (unpaidStudentsForMay.length / (students.length || 1)))}
-                        transform={`rotate(${(paidStudentsForMay.length / (students.length || 1)) * 360} 80 80)`}
+                        strokeDashoffset={2 * Math.PI * 60 * (1 - (unpaidStudentsForCurrentMonth.length / (students.length || 1)))}
+                        transform={`rotate(${(paidStudentsForCurrentMonth.length / (students.length || 1)) * 360} 80 80)`}
                         strokeLinecap="round"
                       />
                     </svg>
                     {/* Centered Percentage indicators */}
                     <div className="absolute text-center">
                       <span className="text-2xl font-extrabold text-[#1B2D5B] block leading-none">
-                        {Math.round((paidStudentsForMay.length / (students.length || 1)) * 100)}%
+                        {Math.round((paidStudentsForCurrentMonth.length / (students.length || 1)) * 100)}%
                       </span>
                       <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mt-1.5 leading-none">
-                        May Paid
+                        {currentMonthName} Paid
                       </span>
                     </div>
                   </div>
@@ -1585,16 +1654,16 @@ export default function App() {
                     <div className="flex justify-between items-center">
                       <div className="flex items-center space-x-2">
                         <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span>
-                        <span className="text-slate-500">May Settled</span>
+                        <span className="text-slate-500">{currentMonthName} Settled</span>
                       </div>
-                      <span className="font-mono text-slate-700">{paidStudentsForMay.length} Students</span>
+                      <span className="font-mono text-slate-700">{paidStudentsForCurrentMonth.length} Students</span>
                     </div>
                     <div className="flex justify-between items-center">
                       <div className="flex items-center space-x-2">
                         <span className="w-2.5 h-2.5 rounded-full bg-rose-400 inline-block"></span>
-                        <span className="text-slate-500">May Outstanding</span>
+                        <span className="text-slate-500">{currentMonthName} Outstanding</span>
                       </div>
-                      <span className="font-mono text-[#1B2D5B]">{unpaidStudentsForMay.length} Students</span>
+                      <span className="font-mono text-[#1B2D5B]">{unpaidStudentsForCurrentMonth.length} Students</span>
                     </div>
                   </div>
                 </div>
@@ -2486,7 +2555,7 @@ export default function App() {
                     <h3 className="text-base font-semibold text-slate-800 tracking-tight">Student Enrollment Register</h3>
                     <p className="text-xs text-slate-400 mt-1">Showing {filteredStudents.length} of {students.length} students enrolled in the school database.</p>
                   </div>
-                  <span className="text-[10px] bg-slate-100 text-[#1B2D5B] px-3 py-1 rounded-full font-bold tracking-wider uppercase">May Billing Period</span>
+                  <span className="text-[10px] bg-slate-100 text-[#1B2D5B] px-3 py-1 rounded-full font-bold tracking-wider uppercase">{currentMonthName} Billing Period</span>
                 </div>
 
                 {filteredStudents.length === 0 ? (
@@ -2512,14 +2581,12 @@ export default function App() {
                           <th className="px-6 py-3.5 w-60">Full Name</th>
                           <th className="px-6 py-3.5 w-32">Class</th>
                           <th className="px-6 py-3.5 w-44">Parent Mobile</th>
-                          <th className="px-6 py-3.5 w-36">May Fee Status</th>
+                          <th className="px-6 py-3.5 w-36">{currentMonthName} Fee Status</th>
                           <th className="px-6 py-3.5 w-28 text-right">Action</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 text-slate-700">
                         {filteredStudents.map(student => {
-                          const settled = isStudentMayPaid(student);
-
                           return (
                             <tr
                               key={student.id}
@@ -2539,15 +2606,34 @@ export default function App() {
                                 {student.parentMobile}
                               </td>
                               <td className="px-6 py-4">
-                                {settled ? (
-                                  <span className="px-2.5 py-0.5 bg-emerald-50 border border-emerald-100 text-emerald-700 rounded-full text-xs font-semibold inline-flex items-center gap-1.5">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> PAID
-                                  </span>
-                                ) : (
-                                  <span className="px-2.5 py-0.5 bg-rose-50 border border-rose-100 text-rose-700 rounded-full text-xs font-semibold inline-flex items-center gap-1.5">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span> PENDING
-                                  </span>
-                                )}
+                                {(() => {
+                                  const status = getStudentMonthStatus(student, currentMonthName, currentYearVal);
+                                  if (status === 'PAID') {
+                                    return (
+                                      <span className="px-2.5 py-0.5 bg-emerald-50 border border-emerald-100 text-emerald-700 rounded-full text-xs font-semibold inline-flex items-center gap-1.5">
+                                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> PAID
+                                      </span>
+                                    );
+                                  } else if (status === 'PARTIAL') {
+                                    return (
+                                      <span className="px-2.5 py-0.5 bg-amber-50 border border-amber-100 text-amber-700 rounded-full text-xs font-semibold inline-flex items-center gap-1.5">
+                                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span> PARTIAL
+                                      </span>
+                                    );
+                                  } else if (status === 'INACTIVE') {
+                                    return (
+                                      <span className="px-2.5 py-0.5 bg-slate-50 border border-slate-100 text-slate-400 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 animate-pulse">
+                                        <span className="w-1.5 h-1.5 rounded-full bg-slate-300"></span> INACTIVE
+                                      </span>
+                                    );
+                                  } else {
+                                    return (
+                                      <span className="px-2.5 py-0.5 bg-rose-50 border border-rose-100 text-rose-700 rounded-full text-xs font-semibold inline-flex items-center gap-1.5">
+                                        <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span> PENDING
+                                      </span>
+                                    );
+                                  }
+                                })()}
                               </td>
                               <td className="px-6 py-4 text-right">
                                 <span className="inline-flex items-center text-xs text-[#1B2D5B] font-bold tracking-wider group-hover:underline">
