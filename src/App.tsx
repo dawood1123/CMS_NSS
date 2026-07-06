@@ -79,6 +79,30 @@ const getCurrentMonthName = () => {
   return monthNames[d.getMonth()];
 };
 
+const getAdmissionYearFromStudent = (student: Student) => {
+  const year = new Date(student.admissionDate).getFullYear();
+  return Number.isFinite(year) ? year : new Date().getFullYear();
+};
+
+const getStudentSequenceFromId = (studentId: string) => {
+  const compactMatch = studentId.match(/^(\d{2})(\d{4})$/);
+  if (compactMatch) {
+    return Number.parseInt(compactMatch[2], 10);
+  }
+
+  const legacyMatch = studentId.match(/^STU-(\d{4})-(\d{3})$/i);
+  if (legacyMatch) {
+    return Number.parseInt(legacyMatch[2], 10);
+  }
+
+  return 0;
+};
+
+const buildStudentId = (admissionYear: number, sequence: number) => {
+  const yearPrefix = String(admissionYear).slice(-2);
+  return `${yearPrefix}${String(sequence).padStart(4, '0')}`;
+};
+
 export default function App() {
   // --- AUTHENTICATION STATE ---
   const [currentUser, setCurrentUser] = useState<{ email: string; role: 'super_admin' | 'regular_admin' } | null>(() => {
@@ -102,6 +126,24 @@ export default function App() {
   const [students, setStudents] = useState<Student[]>(INITIAL_STUDENTS);
   const [payments, setPayments] = useState<FeePayment[]>(INITIAL_ALL_PAYMENTS);
   const [activeTab, setActiveTab] = useState<'dashboard' | 'fee_submission' | 'student_list' | 'new_admission'>('dashboard');
+  const [currentDashboardDate, setCurrentDashboardDate] = useState<string>(getTodayDateString());
+
+  useEffect(() => {
+    const syncDashboardDate = () => {
+      setCurrentDashboardDate(getTodayDateString());
+    };
+
+    syncDashboardDate();
+
+    const now = new Date();
+    const nextMidnight = new Date(now);
+    nextMidnight.setHours(24, 0, 0, 0);
+    const timeoutId = window.setTimeout(syncDashboardDate, nextMidnight.getTime() - now.getTime());
+
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
+  }, []);
 
   // --- REAL-TIME FIREBASE SYNCRONIZATION & SEEDING ---
   useEffect(() => {
@@ -512,10 +554,16 @@ export default function App() {
       return;
     }
 
-    // Auto-generate student ID: STU-[CurrentYear]-(next sequential number)
-    const currentYear = new Date().getFullYear();
-    const nextSeq = students.length + 1;
-    const formattedId = `STU-${currentYear}-${nextSeq.toString().padStart(3, '0')}`;
+    // Auto-generate student ID: YYNNNN based on the admission year.
+    const admissionYear = new Date(admAdmissionDate).getFullYear();
+    const nextSeq = students.reduce((highest, student) => {
+      if (getAdmissionYearFromStudent(student) !== admissionYear) {
+        return highest;
+      }
+
+      return Math.max(highest, getStudentSequenceFromId(student.id));
+    }, 0) + 1;
+    const formattedId = buildStudentId(admissionYear, nextSeq);
 
     // Construct new student
     const newStudent: Student = {
@@ -828,9 +876,9 @@ export default function App() {
 
   const recentSubmissionsList = useMemo(() => {
     return payments
+      .filter(payment => payment.paymentDate === currentDashboardDate)
       .slice()
       .sort((a, b) => new Date(b.paymentDate).getTime() - new Date(a.paymentDate).getTime())
-      .slice(0, 5)
       .map(p => {
         const student = students.find(s => s.id === p.studentId);
         return {
@@ -840,7 +888,13 @@ export default function App() {
           section: student ? student.section : 'N/A'
         };
       });
-  }, [payments, students]);
+  }, [payments, students, currentDashboardDate]);
+
+  const todayPaymentsTotal = useMemo(() => {
+    return payments
+      .filter(payment => payment.paymentDate === currentDashboardDate)
+      .reduce((sum, payment) => sum + payment.totalPaid, 0);
+  }, [payments, currentDashboardDate]);
 
   if (!currentUser) {
     return (
@@ -1633,8 +1687,8 @@ export default function App() {
               <div className="bg-white border border-slate-100 shadow-sm rounded-xl overflow-hidden">
                 <div className="p-6 border-b border-slate-100 flex items-center justify-between">
                   <div>
-                    <h3 className="text-sm font-bold text-[#1B2D5B] uppercase tracking-wider">Recent Fee Settlements Tracker</h3>
-                    <p className="text-[11px] text-slate-400 mt-0.5 font-medium">Real-time log of the last 5 invoices processed through our system</p>
+                    <h3 className="text-sm font-bold text-[#1B2D5B] uppercase tracking-wider">Daily Payment History</h3>
+                    <p className="text-[11px] text-slate-400 mt-0.5 font-medium">Payments received today only, refreshed automatically by the current date</p>
                   </div>
                   {currentUser?.role === 'super_admin' && (
                     <button
@@ -1651,7 +1705,7 @@ export default function App() {
                 {recentSubmissionsList.length === 0 ? (
                   <div className="p-12 text-center text-slate-450 space-y-4">
                     <FileSpreadsheet className="w-12 h-12 mx-auto text-slate-300" />
-                    <p className="text-xs uppercase tracking-wider text-slate-400 font-semibold">No payment transaction records found</p>
+                    <p className="text-xs uppercase tracking-wider text-slate-400 font-semibold">No payments received today</p>
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
@@ -1714,6 +1768,11 @@ export default function App() {
                     </table>
                   </div>
                 )}
+
+                <div className="border-t border-slate-100 bg-[#F4F6FB] px-6 py-4 flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500">
+                  <span>Total Received Today</span>
+                  <span className="text-[#1B2D5B] font-mono text-sm normal-case tracking-normal">₨ {todayPaymentsTotal.toLocaleString()}</span>
+                </div>
               </div>
 
             </motion.div>
@@ -1765,7 +1824,7 @@ export default function App() {
                                   setFeeStudentId(e.target.value);
                                   setReceiptPreview(null); // delete preview as ID has changed
                                 }}
-                                placeholder="e.g. STU-2026-001"
+                                placeholder="e.g. 260001"
                                 className="w-full px-4 py-2.5 rounded-lg border border-slate-200 focus:border-[#1B2D5B] focus:ring-1 focus:ring-[#1B2D5B] focus:outline-none bg-slate-50 font-mono font-semibold text-sm placeholder:font-sans placeholder:text-slate-400 uppercase text-slate-800 transition-all shadow-sm"
                                 required
                               />
@@ -1803,7 +1862,7 @@ export default function App() {
                           ) : (
                             <div className="p-6 border border-dashed border-slate-200 bg-slate-50/30 rounded-xl h-full flex flex-col justify-center items-center text-center">
                               <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Awaiting Student ID</p>
-                              <p className="text-[10px] text-slate-400 font-medium max-w-sm mt-1 leading-normal">Enter a valid Student ID (e.g. STU-2026-001) to automatically retrieve record details.</p>
+                              <p className="text-[10px] text-slate-400 font-medium max-w-sm mt-1 leading-normal">Enter a valid Student ID (e.g. 260001) to automatically retrieve record details.</p>
                             </div>
                           )}
                         </div>
