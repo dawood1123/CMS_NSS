@@ -256,17 +256,17 @@ export default function App() {
 
   // Fee checked options & amounts
   const [tuitionChecked, setTuitionChecked] = useState<boolean>(true);
-  const [tuitionAmount, setTuitionAmount] = useState<number>(3500);
+  const [tuitionAmount, setTuitionAmount] = useState<number | ''>(3500);
   const [transportChecked, setTransportChecked] = useState<boolean>(false);
-  const [transportAmount, setTransportAmount] = useState<number>(3000);
+  const [transportAmount, setTransportAmount] = useState<number | ''>(3000);
   const [examChecked, setExamChecked] = useState<boolean>(false);
-  const [examAmount, setExamAmount] = useState<number>(500);
+  const [examAmount, setExamAmount] = useState<number | ''>(500);
   const [bookletChecked, setBookletChecked] = useState<boolean>(false);
-  const [bookletAmount, setBookletAmount] = useState<number>(600);
+  const [bookletAmount, setBookletAmount] = useState<number | ''>(600);
 
   // Partial payment state — Tuition Fee only
   // receivedTuitionAmount: how much tuition the user is paying RIGHT NOW in this session
-  const [receivedTuitionAmount, setReceivedTuitionAmount] = useState<number>(3500);
+  const [receivedTuitionAmount, setReceivedTuitionAmount] = useState<number | ''>(3500);
 
   // Receipt numbering with auto-generated state synced with Firebase / local storage fallback
   const [receiptSequence, setReceiptSequence] = useState<number>(1);
@@ -298,19 +298,89 @@ export default function App() {
     return students.find(s => s.id.toLowerCase() === feeStudentId.trim().toLowerCase()) || null;
   }, [feeStudentId, students]);
 
+  // Dynamically resolve paid months mapping for the selected academic feeYear
+  const selectedYearPaidMonths = useMemo(() => {
+    if (!matchedSubmissionStudent) return {};
+
+    // Start with default/initial paidMonths for 2026
+    const baseMonths = { ...matchedSubmissionStudent.paidMonths };
+
+    // If the selected year is NOT 2026, we only lock Jan-Apr by default, but May-Dec are unpaid (empty)
+    if (feeYear !== 2026) {
+      ALL_MONTHS.forEach(m => {
+        if (['January', 'February', 'March', 'April'].includes(m)) {
+          // Keep January-April locked/paid by default
+          baseMonths[m] = {
+            paid: true,
+            amountPaid: 3500,
+            receiptNo: `RCP-${feeYear}-DEFAULT`,
+            paymentDate: `${feeYear}-01-01`,
+            paymentMethod: 'Cash'
+          };
+        } else {
+          // Clear everything else
+          delete baseMonths[m];
+        }
+      });
+    }
+
+    // Now, override with actual payments found in our payments database for this student and this selected feeYear!
+    const studentPaymentsForYear = payments.filter(p => p.studentId === matchedSubmissionStudent.id && p.academicYear === feeYear);
+    
+    // We group payments by month for this year to reconstruct the paid/partially-paid status!
+    studentPaymentsForYear.forEach(p => {
+      const month = p.month;
+      
+      // Find total tuition paid for this month across all payments in this year
+      const monthlyTuitionPayments = studentPaymentsForYear.filter(pm => pm.month === month);
+      const totalTuitionPaid = monthlyTuitionPayments.reduce((sum, pm) => sum + pm.tuitionFee, 0);
+      const totalPaidOverall = monthlyTuitionPayments.reduce((sum, pm) => sum + pm.totalPaid, 0);
+      
+      const standardTuition = 3500; // standard base tuition
+      
+      if (totalTuitionPaid >= standardTuition) {
+        baseMonths[month] = {
+          paid: true,
+          partiallyPaid: false,
+          amountPaid: totalPaidOverall,
+          tuitionTotal: standardTuition,
+          tuitionPaid: standardTuition,
+          tuitionRemaining: 0,
+          receiptNo: p.receiptNo,
+          paymentDate: p.paymentDate,
+          paymentMethod: p.paymentMethod
+        };
+      } else {
+        baseMonths[month] = {
+          paid: false,
+          partiallyPaid: true,
+          amountPaid: totalPaidOverall,
+          tuitionTotal: standardTuition,
+          tuitionPaid: totalTuitionPaid,
+          tuitionRemaining: standardTuition - totalTuitionPaid,
+          receiptNo: p.receiptNo,
+          paymentDate: p.paymentDate,
+          paymentMethod: p.paymentMethod
+        };
+      }
+    });
+
+    return baseMonths;
+  }, [matchedSubmissionStudent, feeYear, payments]);
+
   // Auto-detect partial payment info when student + month change
   const partialPaymentInfo = useMemo(() => {
     if (!matchedSubmissionStudent || !feeMonth) return null;
-    const monthRecord = matchedSubmissionStudent.paidMonths[feeMonth];
+    const monthRecord = selectedYearPaidMonths[feeMonth];
     if (monthRecord?.partiallyPaid && !monthRecord?.paid) {
       return {
-        tuitionTotal: monthRecord.tuitionTotal ?? tuitionAmount,
+        tuitionTotal: monthRecord.tuitionTotal ?? Number(tuitionAmount || 0),
         tuitionPaid: monthRecord.tuitionPaid ?? 0,
-        tuitionRemaining: monthRecord.tuitionRemaining ?? (monthRecord.tuitionTotal ?? tuitionAmount),
+        tuitionRemaining: monthRecord.tuitionRemaining ?? (monthRecord.tuitionTotal ?? Number(tuitionAmount || 0)),
       };
     }
     return null;
-  }, [matchedSubmissionStudent, feeMonth, tuitionAmount]);
+  }, [matchedSubmissionStudent, feeMonth, tuitionAmount, selectedYearPaidMonths]);
 
   // Total fee = received tuition (partial or full) + other checked fees
   // receivedTuitionAmount drives the tuition portion; tuitionAmount stores the full fee reference
@@ -530,7 +600,7 @@ export default function App() {
       return;
     }
 
-    const existingMonthRecord = matchedSubmissionStudent.paidMonths[feeMonth];
+    const existingMonthRecord = selectedYearPaidMonths[feeMonth];
 
     // Block if already FULLY paid (partiallyPaid months are allowed through)
     if (existingMonthRecord?.paid && !existingMonthRecord?.partiallyPaid) {
@@ -539,12 +609,12 @@ export default function App() {
     }
 
     // Determine if this is a partial payment (tuition received < full tuition amount)
-    const isPartialTuition = tuitionChecked && (receivedTuitionAmount < tuitionAmount);
+    const isPartialTuition = tuitionChecked && (Number(receivedTuitionAmount || 0) < Number(tuitionAmount || 0));
 
     // For partial tuition: figure out cumulative tuition paid (previous partial + this payment)
     const previousTuitionPaid = partialPaymentInfo?.tuitionPaid ?? 0;
-    const cumulativeTuitionPaid = previousTuitionPaid + (tuitionChecked ? receivedTuitionAmount : 0);
-    const isTuitionNowFullyPaid = tuitionChecked && cumulativeTuitionPaid >= tuitionAmount;
+    const cumulativeTuitionPaid = previousTuitionPaid + (tuitionChecked ? Number(receivedTuitionAmount || 0) : 0);
+    const isTuitionNowFullyPaid = tuitionChecked && cumulativeTuitionPaid >= Number(tuitionAmount || 0);
 
     // Final paid status: fully paid if tuition is either not selected or now fully covered AND no partial remaining
     const isFullyPaid = !isPartialTuition || isTuitionNowFullyPaid;
@@ -555,9 +625,9 @@ export default function App() {
       studentId: matchedSubmissionStudent.id,
       academicYear: feeYear,
       month: feeMonth,
-      tuitionFee: tuitionChecked ? receivedTuitionAmount : 0,
-      transportFee: transportChecked ? transportAmount : 0,
-      examFee: examChecked ? examAmount : 0,
+      tuitionFee: tuitionChecked ? Number(receivedTuitionAmount || 0) : 0,
+      transportFee: transportChecked ? Number(transportAmount || 0) : 0,
+      examFee: examChecked ? Number(examAmount || 0) : 0,
       totalPaid: totalCalculatedFee,
       paymentMethod: paymentMethod,
       paymentDate: paymentDate,
@@ -570,8 +640,8 @@ export default function App() {
         paid: true,
         partiallyPaid: false,
         amountPaid: totalCalculatedFee + (partialPaymentInfo ? (existingMonthRecord?.amountPaid ?? 0) : 0),
-        tuitionTotal: tuitionAmount,
-        tuitionPaid: tuitionAmount,
+        tuitionTotal: Number(tuitionAmount || 0),
+        tuitionPaid: Number(tuitionAmount || 0),
         tuitionRemaining: 0,
         receiptNo: currentReceiptNo,
         paymentDate: paymentDate,
@@ -581,9 +651,9 @@ export default function App() {
         paid: false,
         partiallyPaid: true,
         amountPaid: totalCalculatedFee + (existingMonthRecord?.amountPaid ?? 0),
-        tuitionTotal: tuitionAmount,
+        tuitionTotal: Number(tuitionAmount || 0),
         tuitionPaid: cumulativeTuitionPaid,
-        tuitionRemaining: tuitionAmount - cumulativeTuitionPaid,
+        tuitionRemaining: Number(tuitionAmount || 0) - cumulativeTuitionPaid,
         receiptNo: currentReceiptNo,
         paymentDate: paymentDate,
         paymentMethod: paymentMethod
@@ -653,15 +723,15 @@ export default function App() {
       month: feeMonth,
       year: feeYear,
       paymentDate: paymentDate,
-      tuitionPaid: tuitionChecked ? receivedTuitionAmount : 0,
-      transportPaid: transportChecked ? transportAmount : 0,
-      examPaid: examChecked ? examAmount : 0,
-      bookletPaid: bookletChecked ? bookletAmount : 0,
+      tuitionPaid: tuitionChecked ? Number(receivedTuitionAmount || 0) : 0,
+      transportPaid: transportChecked ? Number(transportAmount || 0) : 0,
+      examPaid: examChecked ? Number(examAmount || 0) : 0,
+      bookletPaid: bookletChecked ? Number(bookletAmount || 0) : 0,
       totalPaid: totalCalculatedFee,
       paymentMethod: paymentMethod,
       remarks: remarks,
       isPartialPayment: !isFullyPaid,
-      remainingTuition: isFullyPaid ? 0 : (tuitionAmount - cumulativeTuitionPaid)
+      remainingTuition: isFullyPaid ? 0 : (Number(tuitionAmount || 0) - cumulativeTuitionPaid)
     });
 
     // Trigger Print Overlay Trigger
@@ -710,10 +780,10 @@ export default function App() {
       month: feeMonth,
       year: feeYear,
       paymentDate: paymentDate,
-      tuitionPaid: tuitionChecked ? tuitionAmount : 0,
-      transportPaid: transportChecked ? transportAmount : 0,
-      examPaid: examChecked ? examAmount : 0,
-      bookletPaid: bookletChecked ? bookletAmount : 0,
+      tuitionPaid: tuitionChecked ? Number(tuitionAmount || 0) : 0,
+      transportPaid: transportChecked ? Number(transportAmount || 0) : 0,
+      examPaid: examChecked ? Number(examAmount || 0) : 0,
+      bookletPaid: bookletChecked ? Number(bookletAmount || 0) : 0,
       total: totalCalculatedFee,
       paymentMethod: paymentMethod,
       remarks: remarks
@@ -1756,19 +1826,24 @@ export default function App() {
                             {ALL_MONTHS.map(month => {
 
                               // Check if matched student has already FULLY paid it
-                              const monthRecord = matchedSubmissionStudent?.paidMonths[month];
+                              const monthRecord = selectedYearPaidMonths[month];
                               const studentSpecificPaid = monthRecord?.paid === true && !monthRecord?.partiallyPaid;
                               const isPartialMonth = monthRecord?.partiallyPaid === true && !monthRecord?.paid;
 
                               // Auto-lock months before admission month for the matched student
                               const monthIndex = ALL_MONTHS.indexOf(month); // 0=Jan ... 11=Dec
                               let admissionMonthIndex = -1;
+                              let admissionYear = -1;
                               if (matchedSubmissionStudent?.admissionDate) {
                                 // admissionDate is stored as 'YYYY-MM-DD'
                                 const admDate = new Date(matchedSubmissionStudent.admissionDate);
                                 admissionMonthIndex = admDate.getMonth(); // 0-indexed, same as ALL_MONTHS
+                                admissionYear = admDate.getFullYear();
                               }
-                              const isBeforeAdmission = admissionMonthIndex > 0 && monthIndex < admissionMonthIndex;
+                              const isBeforeAdmission = admissionYear > 0 && (
+                                feeYear < admissionYear || 
+                                (feeYear === admissionYear && monthIndex < admissionMonthIndex)
+                              );
 
                               // Lock: fully paid OR before admission date
                               const isLockedPaid = Boolean(matchedSubmissionStudent && studentSpecificPaid);
@@ -1935,10 +2010,12 @@ export default function App() {
                                   value={tuitionChecked ? tuitionAmount : ''}
                                   disabled={!tuitionChecked}
                                   onChange={(e) => {
-                                    setTuitionAmount(Number(e.target.value));
+                                    const val = e.target.value;
+                                    const numVal = val === '' ? '' : Number(val);
+                                    setTuitionAmount(numVal);
                                     // Keep received in sync if user hasn't entered partial
-                                    if (receivedTuitionAmount >= tuitionAmount) {
-                                      setReceivedTuitionAmount(Number(e.target.value));
+                                    if (receivedTuitionAmount !== '' && tuitionAmount !== '' && receivedTuitionAmount >= tuitionAmount) {
+                                      setReceivedTuitionAmount(numVal);
                                     }
                                     setReceiptPreview(null);
                                   }}
@@ -1965,7 +2042,8 @@ export default function App() {
                                       max={tuitionAmount}
                                       value={receivedTuitionAmount}
                                       onChange={(e) => {
-                                        setReceivedTuitionAmount(Number(e.target.value));
+                                        const val = e.target.value;
+                                        setReceivedTuitionAmount(val === '' ? '' : Number(val));
                                         setReceiptPreview(null);
                                       }}
                                       className="w-24 px-3 py-1.5 rounded border border-slate-200 focus:border-amber-400 focus:ring-1 focus:ring-amber-300 focus:outline-none bg-white text-xs font-semibold text-right text-slate-700"
@@ -2021,7 +2099,8 @@ export default function App() {
                                 value={transportChecked ? transportAmount : ''}
                                 disabled={!transportChecked}
                                 onChange={(e) => {
-                                  setTransportAmount(Number(e.target.value));
+                                  const val = e.target.value;
+                                  setTransportAmount(val === '' ? '' : Number(val));
                                   setReceiptPreview(null);
                                 }}
                                 className="w-28 px-3 py-1.5 rounded border border-slate-200 focus:border-[#1B2D5B] focus:outline-none bg-[#F4F6FB] text-xs font-semibold text-right text-slate-700 disabled:bg-slate-100/55 disabled:text-slate-400"
@@ -2053,7 +2132,8 @@ export default function App() {
                                 value={examChecked ? examAmount : ''}
                                 disabled={!examChecked}
                                 onChange={(e) => {
-                                  setExamAmount(Number(e.target.value));
+                                  const val = e.target.value;
+                                  setExamAmount(val === '' ? '' : Number(val));
                                   setReceiptPreview(null);
                                 }}
                                 className="w-28 px-3 py-1.5 rounded border border-slate-200 focus:border-[#1B2D5B] focus:outline-none bg-[#F4F6FB] text-xs font-semibold text-right text-slate-700 disabled:bg-slate-100/55 disabled:text-slate-400"
@@ -2085,7 +2165,8 @@ export default function App() {
                                 value={bookletChecked ? bookletAmount : ''}
                                 disabled={!bookletChecked}
                                 onChange={(e) => {
-                                  setBookletAmount(Number(e.target.value));
+                                  const val = e.target.value;
+                                  setBookletAmount(val === '' ? '' : Number(val));
                                   setReceiptPreview(null);
                                 }}
                                 className="w-28 px-3 py-1.5 rounded border border-slate-200 focus:border-[#1B2D5B] focus:outline-none bg-[#F4F6FB] text-xs font-semibold text-right text-slate-700 disabled:bg-slate-100/55 disabled:text-slate-400"
