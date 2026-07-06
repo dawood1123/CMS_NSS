@@ -580,31 +580,14 @@ export default function App() {
       parentEmail: admParentEmail.trim() || undefined,
       address: admAddress.trim(),
       admissionDate: admAdmissionDate,
-      // Default paid months initialized with Jan to Apr as PAID
-      paidMonths: {
-        'January': { paid: true, amountPaid: 3500, receiptNo: `RCP-2026-${(100 + nextSeq).toString()}`, paymentDate: '2026-01-10', paymentMethod: 'Cash' },
-        'February': { paid: true, amountPaid: 3500, receiptNo: `RCP-2026-${(120 + nextSeq).toString()}`, paymentDate: '2026-02-10', paymentMethod: 'Cash' },
-        'March': { paid: true, amountPaid: 3500, receiptNo: `RCP-2026-${(140 + nextSeq).toString()}`, paymentDate: '2026-03-10', paymentMethod: 'Cash' },
-        'April': { paid: true, amountPaid: 3500, receiptNo: `RCP-2026-${(160 + nextSeq).toString()}`, paymentDate: '2026-04-10', paymentMethod: 'Cash' },
-      }
+      paidMonths: {}
     };
-
-    // Push associated payments for new student (for historical balance consistency)
-    const prePayments: FeePayment[] = [
-      { receiptNo: newStudent.paidMonths['January'].receiptNo, studentId: formattedId, academicYear: 2026, month: 'January', tuitionFee: 3500, transportFee: 0, examFee: 0, totalPaid: 3500, paymentMethod: 'Cash', paymentDate: '2026-01-10' },
-      { receiptNo: newStudent.paidMonths['February'].receiptNo, studentId: formattedId, academicYear: 2026, month: 'February', tuitionFee: 3500, transportFee: 0, examFee: 0, totalPaid: 3500, paymentMethod: 'Cash', paymentDate: '2026-02-10' },
-      { receiptNo: newStudent.paidMonths['March'].receiptNo, studentId: formattedId, academicYear: 2026, month: 'March', tuitionFee: 3500, transportFee: 0, examFee: 0, totalPaid: 3500, paymentMethod: 'Cash', paymentDate: '2026-03-10' },
-      { receiptNo: newStudent.paidMonths['April'].receiptNo, studentId: formattedId, academicYear: 2026, month: 'April', tuitionFee: 3500, transportFee: 0, examFee: 0, totalPaid: 3500, paymentMethod: 'Cash', paymentDate: '2026-04-10' },
-    ];
 
     const saveToDb = async () => {
       if (isFirebaseConfigured && db) {
         try {
           const batch = writeBatch(db);
           batch.set(doc(db, 'students', formattedId), cleanUndefined(newStudent));
-          prePayments.forEach(p => {
-            batch.set(doc(db, 'payments', p.receiptNo), cleanUndefined(p));
-          });
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.WRITE, `students/${formattedId}`);
@@ -612,7 +595,6 @@ export default function App() {
       } else {
         // Fallback
         setStudents(prev => [...prev, newStudent]);
-        setPayments(prev => [...prev, ...prePayments]);
       }
     };
 
@@ -1370,6 +1352,20 @@ export default function App() {
                         const isPaid = feeDetail?.paid === true && !feeDetail?.partiallyPaid;
                         const isPartial = feeDetail?.partiallyPaid === true && !feeDetail?.paid;
 
+                        const monthIndex = ALL_MONTHS.indexOf(month);
+                        let admissionMonthIndex = -1;
+                        let admissionYear = -1;
+                        if (selectedStudentDetailed.admissionDate) {
+                          const admDate = new Date(selectedStudentDetailed.admissionDate);
+                          admissionMonthIndex = admDate.getMonth();
+                          admissionYear = admDate.getFullYear();
+                        }
+                        const calendarYear = 2026;
+                        const isBeforeAdmission = admissionYear > 0 && (
+                          calendarYear < admissionYear || 
+                          (calendarYear === admissionYear && monthIndex < admissionMonthIndex)
+                        );
+
                         return (
                           <div
                             key={month}
@@ -1377,7 +1373,9 @@ export default function App() {
                               ? 'bg-emerald-50/50 border-emerald-100 text-emerald-800 shadow-sm h-24'
                               : isPartial
                                 ? 'bg-amber-50/60 border-amber-200 text-amber-800 shadow-sm h-28'
-                                : 'bg-slate-50 border-slate-100 text-slate-500 h-24'
+                                : isBeforeAdmission
+                                  ? 'bg-slate-50 border-slate-100 text-slate-300 h-24 opacity-60'
+                                  : 'bg-slate-50 border-slate-100 text-slate-500 h-24'
                               }`}
                           >
                             <span className="text-xs font-semibold text-slate-700">{month}</span>
@@ -1403,6 +1401,13 @@ export default function App() {
                                   <div className="text-[10px] font-mono text-amber-700 font-semibold">
                                     Due: ₨ {Number(feeDetail?.tuitionRemaining ?? 0).toLocaleString()}
                                   </div>
+                                </div>
+                              ) : isBeforeAdmission ? (
+                                <div className="space-y-0.5">
+                                  <span className="px-2 py-0.5 bg-slate-150 text-slate-400 rounded-full text-[9px] font-semibold tracking-wider uppercase inline-block">
+                                    INACTIVE
+                                  </span>
+                                  <div className="text-[10px] font-mono text-slate-450 mt-1">Pre-Admission</div>
                                 </div>
                               ) : (
                                 <div className="space-y-0.5">
@@ -1883,8 +1888,6 @@ export default function App() {
                           </label>
                           <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
                             {ALL_MONTHS.map(month => {
-
-                              // Check if matched student has already FULLY paid it
                               const monthRecord = selectedYearPaidMonths[month];
                               const studentSpecificPaid = monthRecord?.paid === true && !monthRecord?.partiallyPaid;
                               const isPartialMonth = monthRecord?.partiallyPaid === true && !monthRecord?.paid;
@@ -1927,18 +1930,19 @@ export default function App() {
                                       setReceivedTuitionAmount(tuitionAmount);
                                     }
                                   }}
-                                  className={`px-3 py-2.5 rounded-full text-xs font-semibold transition-all duration-150 border uppercase tracking-wider flex items-center justify-center space-x-1 select-none ${isLockedAdmission
-                                    ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed font-medium opacity-60'
-                                    : isLockedPaid
-                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-100 cursor-not-allowed font-medium'
-                                      : isPartialMonth
-                                        ? isSelected
-                                          ? 'bg-amber-500 border-amber-500 text-white shadow-sm cursor-pointer'
-                                          : 'bg-amber-50 border-amber-300 text-amber-700 hover:bg-amber-100 cursor-pointer'
-                                        : isSelected
-                                          ? 'bg-[#1B2D5B] border-[#1B2D5B] text-white shadow-sm cursor-pointer'
-                                          : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer'
-                                    }`}
+                                  className={`px-3 py-2.5 rounded-full text-xs font-semibold transition-all duration-150 border uppercase tracking-wider flex items-center justify-center space-x-1 select-none ${
+                                    isLockedAdmission
+                                      ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed font-medium opacity-60'
+                                      : isLockedPaid
+                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-100 cursor-not-allowed font-medium'
+                                        : isPartialMonth
+                                          ? isSelected
+                                            ? 'bg-amber-500 border-amber-500 text-white shadow-sm cursor-pointer'
+                                            : 'bg-amber-50 border-amber-300 text-amber-700 hover:bg-amber-100 cursor-pointer'
+                                          : isSelected
+                                            ? 'bg-[#1B2D5B] border-[#1B2D5B] text-white shadow-sm cursor-pointer'
+                                            : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer'
+                                  }`}
                                 >
                                   <span>{month.substring(0, 3)}</span>
                                   {isLockedPaid && <Check className="w-3 h-3 text-emerald-600 stroke-[3.5]" />}
