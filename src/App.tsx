@@ -13,7 +13,6 @@ import {
   Plus,
   Check,
   CheckCircle,
-  FileText,
   Printer,
   ArrowLeft,
   Coins,
@@ -597,12 +596,6 @@ export default function App() {
   const selectedStudentDetailed = useMemo(() => {
     return students.find(s => s.id === selectedStudentDetailId) || null;
   }, [selectedStudentDetailId, students]);
-
-  const selectedStudentPaymentsHistory = useMemo(() => {
-    if (!selectedStudentDetailId) return [];
-    return payments.filter(p => p.studentId === selectedStudentDetailId)
-      .sort((a, b) => new Date(b.paymentDate).getTime() - new Date(a.paymentDate).getTime());
-  }, [selectedStudentDetailId, payments]);
 
   const selectedStudentResolvedMonths = useMemo(() => {
     if (!selectedStudentDetailed) return {};
@@ -1453,23 +1446,6 @@ export default function App() {
                       <span>Collect / Submit Fee</span>
                     </button>
                   )}
-                  <button
-                    id="print-fee-history-btn"
-                    onClick={() => {
-                      if (selectedStudentDetailed) {
-                        setPrintReceiptData({
-                          historyOnly: true,
-                          student: selectedStudentDetailed,
-                          payments: selectedStudentPaymentsHistory
-                        });
-                        setShowPrintOverlay(true);
-                      }
-                    }}
-                    className="inline-flex items-center space-x-2 px-4 py-2 bg-[#1B2D5B] hover:bg-[#142247] text-white rounded-lg text-xs font-semibold shadow-sm transition-all duration-150 uppercase tracking-wider cursor-pointer"
-                  >
-                    <Printer className="w-4 h-4" />
-                    <span>Print Fee History Statement</span>
-                  </button>
                 </div>
               </div>
 
@@ -1560,7 +1536,7 @@ export default function App() {
                           <div
                             key={month}
                             className={`p-3.5 rounded-xl border flex flex-col justify-between text-left transition-all ${isPaid
-                              ? 'bg-emerald-50/50 border-emerald-100 text-emerald-800 shadow-sm h-24'
+                              ? 'bg-emerald-50/50 border-emerald-100 text-emerald-800 shadow-sm h-28'
                               : isPartial
                                 ? 'bg-amber-50/60 border-amber-200 text-amber-800 shadow-sm h-28'
                                 : isBeforeAdmission
@@ -1579,6 +1555,11 @@ export default function App() {
                                   <div className="text-xs font-semibold font-mono text-emerald-900 mt-1">
                                     ₨ {Number(feeDetail?.amountPaid).toLocaleString()}
                                   </div>
+                                  {feeDetail?.paymentDate && (
+                                    <div className="text-[10px] font-mono text-emerald-700 font-semibold">
+                                      {feeDetail.paymentDate}
+                                    </div>
+                                  )}
                                 </div>
                               ) : isPartial ? (
                                 <div className="space-y-0.5">
@@ -1613,52 +1594,6 @@ export default function App() {
                       })}
                     </div>
 
-                  </div>
-
-                  {/* Payment History Log Table */}
-                  <div className="bg-white border border-slate-100 shadow-sm rounded-xl overflow-hidden mt-6">
-                    <div className="p-6 border-b border-slate-100">
-                      <h4 className="text-base font-bold text-[#1B2D5B]">Detailed Payment Logs & Historical Slips</h4>
-                      <p className="text-xs text-slate-400 mt-0.5">Record history of receipts collected for school tuition and components.</p>
-                    </div>
-
-                    {selectedStudentPaymentsHistory.length === 0 ? (
-                      <div className="p-10 text-center text-slate-450 space-y-4">
-                        <FileText className="w-12 h-12 mx-auto text-slate-300" />
-                        <p className="text-xs uppercase tracking-wider text-slate-400">No recorded fee bills available</p>
-                      </div>
-                    ) : (
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left text-sm whitespace-nowrap">
-                          <thead className="bg-[#F4F6FB] border-b border-slate-100 text-slate-500 uppercase text-xs font-semibold tracking-wider">
-                            <tr>
-                              <th className="px-6 py-4">Receipt No</th>
-                              <th className="px-6 py-4">Fee Month</th>
-                              <th className="px-6 py-4">Date Paid</th>
-                              <th className="px-6 py-4">Payment Method</th>
-                              <th className="px-6 py-4 text-right">Amount Settled</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                            {selectedStudentPaymentsHistory.map(pay => (
-                              <tr key={pay.receiptNo} className="hover:bg-slate-50/50 transition-colors duration-150">
-                                <td className="px-6 py-4 font-mono font-semibold text-[#1B2D5B]">{pay.receiptNo}</td>
-                                <td className="px-6 py-4 font-semibold text-slate-800">{pay.month} {pay.academicYear}</td>
-                                <td className="px-6 py-4 text-slate-500">{pay.paymentDate}</td>
-                                <td className="px-6 py-4">
-                                  <span className="px-2.5 py-0.5 bg-slate-50 border border-slate-200 text-slate-600 rounded text-xs font-medium">
-                                    {pay.paymentMethod}
-                                  </span>
-                                </td>
-                                <td className="px-6 py-4 text-right font-semibold font-mono text-slate-800">
-                                  ₨ {pay.totalPaid.toLocaleString()}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
                   </div>
                 </>
               ) : (
