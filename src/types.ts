@@ -33,7 +33,7 @@ export interface Student {
   admissionDate: string;
   photoUrl?: string;
   
-  // Paid months lookup table for year 2026
+  // Legacy paid months lookup table, retained for seeded demo records
   paidMonths: {
     [key: string]: {
       paid: boolean;
@@ -49,3 +49,4 @@ export interface Student {
     };
   };
 }
+
