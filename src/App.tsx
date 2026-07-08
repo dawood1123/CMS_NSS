@@ -597,6 +597,11 @@ export default function App() {
     return students.find(s => s.id === selectedStudentDetailId) || null;
   }, [selectedStudentDetailId, students]);
 
+  const selectedStudentPaymentsHistory = useMemo(() => {
+    if (!selectedStudentDetailed) return [];
+    return payments.filter(p => p.studentId === selectedStudentDetailed.id && p.academicYear === 2026);
+  }, [selectedStudentDetailed, payments]);
+
   const selectedStudentResolvedMonths = useMemo(() => {
     if (!selectedStudentDetailed) return {};
     
@@ -1444,6 +1449,23 @@ export default function App() {
                     >
                       <Coins className="w-4 h-4" />
                       <span>Collect / Submit Fee</span>
+                    </button>
+                  )}
+                  {selectedStudentDetailed && (
+                    <button
+                      id="print-fee-history-btn"
+                      onClick={() => {
+                        setPrintReceiptData({
+                          historyOnly: true,
+                          student: selectedStudentDetailed,
+                          payments: selectedStudentPaymentsHistory
+                        });
+                        setShowPrintOverlay(true);
+                      }}
+                      className="inline-flex items-center space-x-2 px-4 py-2 bg-[#1B2D5B] hover:bg-[#142247] text-white rounded-lg text-xs font-semibold shadow-sm transition-all duration-150 uppercase tracking-wider cursor-pointer"
+                    >
+                      <Printer className="w-4 h-4" />
+                      <span>Print Fee History Statement</span>
                     </button>
                   )}
                 </div>
