@@ -34,7 +34,9 @@ import {
   LogOut,
   ShieldCheck,
   ShieldAlert,
-  Key
+  Key,
+  Trash2,
+  ArrowUpCircle
 } from 'lucide-react';
 import { Student, FeePayment } from './types';
 import { ALL_MONTHS, INITIAL_STUDENTS, INITIAL_ALL_PAYMENTS } from './data';
@@ -235,13 +237,13 @@ export default function App() {
       const emailLower = loginEmail.trim().toLowerCase();
       const pwd = loginPassword;
 
-      if (emailLower === 'superadmin@khyber.edu' && pwd === 'superpassword123') {
-        const session = { email: 'superadmin@khyber.edu', role: 'super_admin' as const };
+      if (emailLower === 'superadmin@national.edu' && pwd === 'superpassword123') {
+        const session = { email: 'superadmin@national.edu', role: 'super_admin' as const };
         localStorage.setItem('khyber_academy_session', JSON.stringify(session));
         setCurrentUser(session);
         setToastMessage({ type: 'success', text: 'Welcome back, Super Admin!' });
-      } else if (emailLower === 'admin@khyber.edu' && pwd === 'adminpassword123') {
-        const session = { email: 'admin@khyber.edu', role: 'regular_admin' as const };
+      } else if (emailLower === 'admin@national.edu' && pwd === 'adminpassword123') {
+        const session = { email: 'admin@national.edu', role: 'regular_admin' as const };
         localStorage.setItem('khyber_academy_session', JSON.stringify(session));
         setCurrentUser(session);
         setToastMessage({ type: 'success', text: 'Welcome back, Admin!' });
@@ -258,12 +260,12 @@ export default function App() {
 
     setTimeout(() => {
       if (role === 'super_admin') {
-        const session = { email: 'superadmin@khyber.edu', role: 'super_admin' as const };
+        const session = { email: 'superadmin@national.edu', role: 'super_admin' as const };
         localStorage.setItem('khyber_academy_session', JSON.stringify(session));
         setCurrentUser(session);
         setToastMessage({ type: 'success', text: 'Logged in as Super Admin (Demonstration Mode)' });
       } else {
-        const session = { email: 'admin@khyber.edu', role: 'regular_admin' as const };
+        const session = { email: 'admin@national.edu', role: 'regular_admin' as const };
         localStorage.setItem('khyber_academy_session', JSON.stringify(session));
         setCurrentUser(session);
         setToastMessage({ type: 'success', text: 'Logged in as Regular Admin (Demonstration Mode)' });
@@ -278,6 +280,8 @@ export default function App() {
   // Success Feedback
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'info'; text: string } | null>(null);
 
+  const [printTarget, setPrintTarget] = useState<'receipt' | 'registry' | null>(null);
+
   // Trigger auto-dismiss toast
   useEffect(() => {
     if (toastMessage) {
@@ -287,6 +291,64 @@ export default function App() {
       return () => clearTimeout(timer);
     }
   }, [toastMessage]);
+
+
+
+  const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
+
+  const handleToggleSelectStudent = (id: string) => {
+    setSelectedStudentIds(prev =>
+      prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
+    );
+  };
+
+  const handleToggleSelectAll = () => {
+    const visibleIds = filteredStudents.map(s => s.id);
+    const allSelected = visibleIds.every(id => selectedStudentIds.includes(id));
+    if (allSelected) {
+      setSelectedStudentIds(prev => prev.filter(id => !visibleIds.includes(id)));
+    } else {
+      setSelectedStudentIds(prev => {
+        const merged = [...prev, ...visibleIds];
+        return Array.from(new Set(merged));
+      });
+    }
+  };
+
+  const handleBulkDeleteStudents = async () => {
+    if (selectedStudentIds.length === 0) return;
+    const confirmDelete = window.confirm(
+      `Are you sure you want to permanently delete the ${selectedStudentIds.length} selected student(s) and all of their fee payment history records? This action cannot be undone.`
+    );
+    if (!confirmDelete) return;
+
+    try {
+      setLoaderTitle('Deleting Student Records');
+      setLoaderSubtitle(`Permanently removing ${selectedStudentIds.length} selected student profile(s) and associated fee history records from the database...`);
+      setIsSubmittingFee(true);
+      const batch = writeBatch(db);
+
+      selectedStudentIds.forEach(studentId => {
+        batch.delete(doc(db, 'students', studentId));
+        const studentPayments = payments.filter(p => p.studentId === studentId);
+        studentPayments.forEach(payment => {
+          batch.delete(doc(db, 'payments', payment.receiptNo));
+        });
+      });
+
+      await batch.commit();
+      setSelectedStudentIds([]);
+      setToastMessage({
+        type: 'success',
+        text: `Successfully deleted ${selectedStudentIds.length} student(s) and their payment history records.`
+      });
+    } catch (error: any) {
+      console.error("Error bulk deleting students:", error);
+      alert("Error deleting students: " + error.message);
+    } finally {
+      setIsSubmittingFee(false);
+    }
+  };
 
   // --- WINDOW 1: FEE SUBMISSION FORM STATE ---
   const [feeStudentId, setFeeStudentId] = useState<string>('');
@@ -436,6 +498,9 @@ export default function App() {
     examPaid: number;
     bookletPaid: number;
     total: number;
+    totalAmount?: number;
+    receivedAmount?: number;
+    remainingAmount?: number;
     paymentMethod: string;
     remarks: string;
   } | null>(null);
@@ -443,6 +508,27 @@ export default function App() {
   // Print popup state
   const [showPrintOverlay, setShowPrintOverlay] = useState<boolean>(false);
   const [printReceiptData, setPrintReceiptData] = useState<any | null>(null);
+  const [isSubmittingFee, setIsSubmittingFee] = useState<boolean>(false);
+  const [loaderTitle, setLoaderTitle] = useState<string>('Generating Secure Challan');
+  const [loaderSubtitle, setLoaderSubtitle] = useState<string>('Syncing database records and preparing your print receipt. Please wait...');
+
+  // Manage print class hooks for body styling sizing (A6 vs A4)
+  useEffect(() => {
+    if (showPrintOverlay && printReceiptData) {
+      if (printReceiptData.historyOnly) {
+        document.body.classList.add('print-history-active');
+        document.body.classList.remove('print-a6-active', 'print-registry-active');
+      } else {
+        document.body.classList.add('print-a6-active');
+        document.body.classList.remove('print-history-active', 'print-registry-active');
+      }
+    } else if (printTarget === 'registry') {
+      document.body.classList.add('print-registry-active');
+      document.body.classList.remove('print-a6-active', 'print-history-active');
+    } else {
+      document.body.classList.remove('print-a6-active', 'print-registry-active', 'print-history-active');
+    }
+  }, [showPrintOverlay, printReceiptData, printTarget]);
 
   // Helper autofills
   const handleSelectStudentForFeeSubmission = (studentId: string) => {
@@ -705,159 +791,176 @@ export default function App() {
       alert(`Fee for month ${feeMonth} is already fully paid for ${matchedSubmissionStudent.name}!`);
       return;
     }
+    setLoaderTitle('Generating Secure Challan');
+    setLoaderSubtitle('Syncing database records and preparing your print receipt. Please wait...');
+    setIsSubmittingFee(true);
 
-    // Determine if this is a partial payment (tuition received < full tuition amount)
-    const isPartialTuition = tuitionChecked && (Number(receivedTuitionAmount || 0) < Number(tuitionAmount || 0));
+    try {
+      // Determine if this is a partial payment (tuition received < full tuition amount)
+      const isPartialTuition = tuitionChecked && (Number(receivedTuitionAmount || 0) < Number(tuitionAmount || 0));
 
-    // For partial tuition: figure out cumulative tuition paid (previous partial + this payment)
-    const previousTuitionPaid = partialPaymentInfo?.tuitionPaid ?? 0;
-    const cumulativeTuitionPaid = previousTuitionPaid + (tuitionChecked ? Number(receivedTuitionAmount || 0) : 0);
-    const isTuitionNowFullyPaid = tuitionChecked && cumulativeTuitionPaid >= Number(tuitionAmount || 0);
+      // For partial tuition: figure out cumulative tuition paid (previous partial + this payment)
+      const previousTuitionPaid = partialPaymentInfo?.tuitionPaid ?? 0;
+      const cumulativeTuitionPaid = previousTuitionPaid + (tuitionChecked ? Number(receivedTuitionAmount || 0) : 0);
+      const isTuitionNowFullyPaid = tuitionChecked && cumulativeTuitionPaid >= Number(tuitionAmount || 0);
 
-    // Final paid status: fully paid if tuition is either not selected or now fully covered AND no partial remaining
-    const isFullyPaid = !isPartialTuition || isTuitionNowFullyPaid;
+      // Final paid status: fully paid if tuition is either not selected or now fully covered AND no partial remaining
+      const isFullyPaid = !isPartialTuition || isTuitionNowFullyPaid;
 
-    // Process payment receipt creation
-    const newFeePayment: FeePayment = {
-      receiptNo: currentReceiptNo,
-      studentId: matchedSubmissionStudent.id,
-      academicYear: feeYear,
-      month: feeMonth,
-      tuitionFee: tuitionChecked ? Number(receivedTuitionAmount || 0) : 0,
-      transportFee: transportChecked ? Number(transportAmount || 0) : 0,
-      examFee: examChecked ? Number(examAmount || 0) : 0,
-      totalPaid: totalCalculatedFee,
-      paymentMethod: paymentMethod,
-      paymentDate: paymentDate,
-      remarks: remarks || undefined
-    };
-
-    // Build the updated paidMonths entry
-    const updatedMonthEntry = isFullyPaid
-      ? {
-        paid: true,
-        partiallyPaid: false,
-        amountPaid: totalCalculatedFee + (partialPaymentInfo ? (existingMonthRecord?.amountPaid ?? 0) : 0),
-        tuitionTotal: Number(tuitionAmount || 0),
-        tuitionPaid: Number(tuitionAmount || 0),
-        tuitionRemaining: 0,
+      // Process payment receipt creation
+      const newFeePayment: FeePayment = {
         receiptNo: currentReceiptNo,
+        studentId: matchedSubmissionStudent.id,
+        academicYear: feeYear,
+        month: feeMonth,
+        tuitionFee: tuitionChecked ? Number(receivedTuitionAmount || 0) : 0,
+        transportFee: transportChecked ? Number(transportAmount || 0) : 0,
+        examFee: examChecked ? Number(examAmount || 0) : 0,
+        totalPaid: totalCalculatedFee,
+        paymentMethod: paymentMethod,
         paymentDate: paymentDate,
-        paymentMethod: paymentMethod
-      }
-      : {
-        paid: false,
-        partiallyPaid: true,
-        amountPaid: totalCalculatedFee + (existingMonthRecord?.amountPaid ?? 0),
-        tuitionTotal: Number(tuitionAmount || 0),
-        tuitionPaid: cumulativeTuitionPaid,
-        tuitionRemaining: Number(tuitionAmount || 0) - cumulativeTuitionPaid,
-        receiptNo: currentReceiptNo,
-        paymentDate: paymentDate,
-        paymentMethod: paymentMethod
+        remarks: remarks || undefined
       };
 
-    if (isFirebaseConfigured) {
-      try {
-        await ensureDatabaseConnection();
-        if (db) {
-          const batch = writeBatch(db);
-          batch.set(doc(db, 'payments', currentReceiptNo), cleanUndefined(newFeePayment));
-
-          const updatedPaidMonths = {
-            ...matchedSubmissionStudent.paidMonths,
-            [feeMonth]: updatedMonthEntry
-          };
-          batch.update(doc(db, 'students', matchedSubmissionStudent.id), {
-            paidMonths: updatedPaidMonths
-          });
-
-          await batch.commit();
-          console.log(`Successfully logged fee payment ${currentReceiptNo} and updated student ${matchedSubmissionStudent.id} in Firestore.`);
-        } else {
-          throw new Error("Firestore DB is not initialized.");
+      // Build the updated paidMonths entry
+      const updatedMonthEntry = isFullyPaid
+        ? {
+          paid: true,
+          partiallyPaid: false,
+          amountPaid: totalCalculatedFee + (partialPaymentInfo ? (existingMonthRecord?.amountPaid ?? 0) : 0),
+          tuitionTotal: Number(tuitionAmount || 0),
+          tuitionPaid: Number(tuitionAmount || 0),
+          tuitionRemaining: 0,
+          receiptNo: currentReceiptNo,
+          paymentDate: paymentDate,
+          paymentMethod: paymentMethod
         }
-      } catch (err: any) {
-        console.error("Firestore fee submission failed:", err);
-        handleFirestoreError(err, OperationType.WRITE, `payments/${currentReceiptNo}`);
-      }
-    } else {
-      // Fallback local state update
-      setStudents(prevStudents => {
-        return prevStudents.map(student => {
-          if (student.id === matchedSubmissionStudent.id) {
-            return {
-              ...student,
-              paidMonths: {
-                ...student.paidMonths,
-                [feeMonth]: updatedMonthEntry
-              }
+        : {
+          paid: false,
+          partiallyPaid: true,
+          amountPaid: totalCalculatedFee + (existingMonthRecord?.amountPaid ?? 0),
+          tuitionTotal: Number(tuitionAmount || 0),
+          tuitionPaid: cumulativeTuitionPaid,
+          tuitionRemaining: Number(tuitionAmount || 0) - cumulativeTuitionPaid,
+          receiptNo: currentReceiptNo,
+          paymentDate: paymentDate,
+          paymentMethod: paymentMethod
+        };
+
+      if (isFirebaseConfigured) {
+        try {
+          await ensureDatabaseConnection();
+          if (db) {
+            const batch = writeBatch(db);
+            batch.set(doc(db, 'payments', currentReceiptNo), cleanUndefined(newFeePayment));
+
+            const updatedPaidMonths = {
+              ...matchedSubmissionStudent.paidMonths,
+              [feeMonth]: updatedMonthEntry
             };
+            batch.update(doc(db, 'students', matchedSubmissionStudent.id), {
+              paidMonths: updatedPaidMonths
+            });
+
+            await batch.commit();
+            console.log(`Successfully logged fee payment ${currentReceiptNo} and updated student ${matchedSubmissionStudent.id} in Firestore.`);
+          } else {
+            throw new Error("Firestore DB is not initialized.");
           }
-          return student;
+        } catch (err: any) {
+          console.error("Firestore fee submission failed:", err);
+          handleFirestoreError(err, OperationType.WRITE, `payments/${currentReceiptNo}`);
+        }
+      } else {
+        // Fallback local state update
+        setStudents(prevStudents => {
+          return prevStudents.map(student => {
+            if (student.id === matchedSubmissionStudent.id) {
+              return {
+                ...student,
+                paidMonths: {
+                  ...student.paidMonths,
+                  [feeMonth]: updatedMonthEntry
+                }
+              };
+            }
+            return student;
+          });
         });
+
+        setPayments(prev => [...prev, newFeePayment]);
+      }
+
+      // Save incremented sequence to Firebase / local storage fallback
+      try {
+        await incrementReceiptNumber(receiptSequence);
+        const nextNo = await getNextReceiptNumber();
+        setReceiptSequence(nextNo);
+      } catch (err) {
+        console.error("Failed to increment/refresh receipt number:", err);
+      }
+
+      // Calculate total expected amount of checked fields
+      const totalAmountVal = (tuitionChecked ? Number(tuitionAmount || 0) : 0) +
+        (transportChecked ? Number(transportAmount || 0) : 0) +
+        (examChecked ? Number(examAmount || 0) : 0) +
+        (bookletChecked ? Number(bookletAmount || 0) : 0);
+      const receivedAmountVal = totalCalculatedFee;
+      const remainingAmountVal = totalAmountVal - receivedAmountVal;
+
+      // Prepare print receipt view
+      setPrintReceiptData({
+        receiptNo: currentReceiptNo,
+        studentName: matchedSubmissionStudent.name,
+        studentId: matchedSubmissionStudent.id,
+        classGrade: matchedSubmissionStudent.classGrade,
+        section: matchedSubmissionStudent.section,
+        parentMobile: matchedSubmissionStudent.parentMobile,
+        month: feeMonth,
+        year: feeYear,
+        paymentDate: paymentDate,
+        tuitionPaid: tuitionChecked ? Number(receivedTuitionAmount || 0) : 0,
+        transportPaid: transportChecked ? Number(transportAmount || 0) : 0,
+        examPaid: examChecked ? Number(examAmount || 0) : 0,
+        bookletPaid: bookletChecked ? Number(bookletAmount || 0) : 0,
+        totalPaid: totalCalculatedFee,
+        totalAmount: totalAmountVal,
+        receivedAmount: receivedAmountVal,
+        remainingAmount: remainingAmountVal,
+        paymentMethod: paymentMethod,
+        remarks: remarks,
+        isPartialPayment: !isFullyPaid,
+        remainingTuition: isFullyPaid ? 0 : (Number(tuitionAmount || 0) - cumulativeTuitionPaid)
       });
 
-      setPayments(prev => [...prev, newFeePayment]);
+      // Trigger Print Overlay Trigger
+      setShowPrintOverlay(true);
+
+      // Provide success feedback
+      setToastMessage({
+        type: 'success',
+        text: isFullyPaid
+          ? `Fee Paid Successfully for ${matchedSubmissionStudent.name}! Receipt no. ${currentReceiptNo} logged.`
+          : `Partial Tuition Fee of ₨ ${Number(receivedTuitionAmount || 0).toLocaleString()} recorded for ${matchedSubmissionStudent.name} (${feeMonth}). Remaining balance: ₨ ${(Number(tuitionAmount || 0) - cumulativeTuitionPaid).toLocaleString()}.`
+      });
+
+      // Reset Form Submission items
+      setFeeStudentId('');
+      setRemarks('');
+      setTuitionChecked(true);
+      setTuitionAmount(3500);
+      setReceivedTuitionAmount(3500);
+      setTransportChecked(false);
+      setTransportAmount(3000);
+      setExamChecked(false);
+      setExamAmount(500);
+      setBookletChecked(false);
+      setBookletAmount(600);
+      setFeeMonth(getCurrentMonthName()); // reset dynamically to current month
+      setReceiptPreview(null);
+    } finally {
+      setIsSubmittingFee(false);
     }
-
-    // Save incremented sequence to Firebase / local storage fallback
-    try {
-      await incrementReceiptNumber(receiptSequence);
-      const nextNo = await getNextReceiptNumber();
-      setReceiptSequence(nextNo);
-    } catch (err) {
-      console.error("Failed to increment/refresh receipt number:", err);
-    }
-
-    // Prepare print receipt view
-    setPrintReceiptData({
-      receiptNo: currentReceiptNo,
-      studentName: matchedSubmissionStudent.name,
-      studentId: matchedSubmissionStudent.id,
-      classGrade: matchedSubmissionStudent.classGrade,
-      section: matchedSubmissionStudent.section,
-      parentMobile: matchedSubmissionStudent.parentMobile,
-      month: feeMonth,
-      year: feeYear,
-      paymentDate: paymentDate,
-      tuitionPaid: tuitionChecked ? Number(receivedTuitionAmount || 0) : 0,
-      transportPaid: transportChecked ? Number(transportAmount || 0) : 0,
-      examPaid: examChecked ? Number(examAmount || 0) : 0,
-      bookletPaid: bookletChecked ? Number(bookletAmount || 0) : 0,
-      totalPaid: totalCalculatedFee,
-      paymentMethod: paymentMethod,
-      remarks: remarks,
-      isPartialPayment: !isFullyPaid,
-      remainingTuition: isFullyPaid ? 0 : (Number(tuitionAmount || 0) - cumulativeTuitionPaid)
-    });
-
-    // Trigger Print Overlay Trigger
-    setShowPrintOverlay(true);
-
-    // Provide success feedback
-    setToastMessage({
-      type: 'success',
-      text: isFullyPaid
-        ? `Fee Paid Successfully for ${matchedSubmissionStudent.name}! Receipt no. ${currentReceiptNo} logged.`
-        : `Partial Tuition Fee of ₨ ${receivedTuitionAmount.toLocaleString()} recorded for ${matchedSubmissionStudent.name} (${feeMonth}). Remaining balance: ₨ ${(tuitionAmount - cumulativeTuitionPaid).toLocaleString()}.`
-    });
-
-    // Reset Form Submission items
-    setFeeStudentId('');
-    setRemarks('');
-    setTuitionChecked(true);
-    setTuitionAmount(3500);
-    setReceivedTuitionAmount(3500);
-    setTransportChecked(false);
-    setTransportAmount(3000);
-    setExamChecked(false);
-    setExamAmount(500);
-    setBookletChecked(false);
-    setBookletAmount(600);
-    setFeeMonth(getCurrentMonthName()); // reset dynamically to current month
-    setReceiptPreview(null);
-
   };
 
   // Preview Receipt logic
@@ -872,20 +975,38 @@ export default function App() {
       return;
     }
 
+    const totalAmountVal = (tuitionChecked ? Number(tuitionAmount || 0) : 0) +
+      (transportChecked ? Number(transportAmount || 0) : 0) +
+      (examChecked ? Number(examAmount || 0) : 0) +
+      (bookletChecked ? Number(bookletAmount || 0) : 0);
+    const receivedAmountVal = totalCalculatedFee;
+    const remainingAmountVal = totalAmountVal - receivedAmountVal;
+
     setReceiptPreview({
       receiptNo: currentReceiptNo,
       student: matchedSubmissionStudent,
       month: feeMonth,
       year: feeYear,
       paymentDate: paymentDate,
-      tuitionPaid: tuitionChecked ? Number(tuitionAmount || 0) : 0,
+      tuitionPaid: tuitionChecked ? Number(receivedTuitionAmount || 0) : 0,
       transportPaid: transportChecked ? Number(transportAmount || 0) : 0,
       examPaid: examChecked ? Number(examAmount || 0) : 0,
       bookletPaid: bookletChecked ? Number(bookletAmount || 0) : 0,
       total: totalCalculatedFee,
+      totalAmount: totalAmountVal,
+      receivedAmount: receivedAmountVal,
+      remainingAmount: remainingAmountVal,
       paymentMethod: paymentMethod,
       remarks: remarks
     });
+  };
+
+  const handlePrintRegistry = () => {
+    setPrintTarget('registry');
+    setTimeout(() => {
+      window.print();
+      setPrintTarget(null);
+    }, 150);
   };
 
   // Switch to specific views helper
@@ -965,7 +1086,7 @@ export default function App() {
                 <School className="w-8 h-8" />
               </div>
               <div>
-                <h2 className="text-xl font-bold tracking-tight">Khyber Academy</h2>
+                <h2 className="text-xl font-bold tracking-tight">National School System</h2>
                 <p className="text-xs text-white/60 font-semibold uppercase tracking-widest mt-1">Secure Accounts Portal</p>
               </div>
             </div>
@@ -1001,7 +1122,7 @@ export default function App() {
                     type="email"
                     value={loginEmail}
                     onChange={(e) => setLoginEmail(e.target.value)}
-                    placeholder="name@khyber.edu"
+                    placeholder="name@national.edu"
                     className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-[#1B2D5B] focus:ring-1 focus:ring-[#1B2D5B] focus:outline-none bg-slate-50 text-sm font-semibold text-slate-800 transition-all font-mono"
                     required
                   />
@@ -1054,7 +1175,7 @@ export default function App() {
                   </span>
                 </div>
                 <div className="space-y-1 font-mono text-[11px] text-slate-600 leading-relaxed">
-                  <div>Email: <strong className="text-slate-800">superadmin@khyber.edu</strong></div>
+                  <div>Email: <strong className="text-slate-800">superadmin@national.edu</strong></div>
                   <div>Password: <strong className="text-slate-800">superpassword123</strong></div>
                 </div>
                 <button
@@ -1077,7 +1198,7 @@ export default function App() {
                   </span>
                 </div>
                 <div className="space-y-1 font-mono text-[11px] text-slate-600 leading-relaxed">
-                  <div>Email: <strong className="text-slate-800 font-bold">admin@khyber.edu</strong></div>
+                  <div>Email: <strong className="text-slate-800 font-bold">admin@national.edu</strong></div>
                   <div>Password: <strong className="text-slate-800 font-bold">adminpassword123</strong></div>
                 </div>
                 <button
@@ -1107,7 +1228,7 @@ export default function App() {
               <School className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="font-bold text-sm tracking-tight leading-none text-white">Khyber Academy</h1>
+              <h1 className="font-bold text-sm tracking-tight leading-none text-white">National School System</h1>
               <p className="text-[9px] text-white/50 tracking-wider uppercase mt-1">Fee System Accounts</p>
             </div>
           </div>
@@ -1750,7 +1871,7 @@ export default function App() {
                   {/* Informational Footer Row */}
                   <div className="flex justify-between items-center text-[10px] text-slate-400 font-semibold border-t border-slate-50 pt-3">
                     <span>* Hover over bars to view precise numerical monthly earnings</span>
-                    <span className="text-[#1B2D5B] tracking-wider uppercase font-mono">KHYBER ACADEMY SECURED ACCOUNTS</span>
+                    <span className="text-[#1B2D5B] tracking-wider uppercase font-mono">NATIONAL SCHOOL SYSTEM SECURED ACCOUNTS</span>
                   </div>
 
                 </div>
@@ -2184,15 +2305,15 @@ export default function App() {
                                   {/* Remaining Badge — accounts for any previously paid partial amount */}
                                   {(() => {
                                     const alreadyPaid = partialPaymentInfo?.tuitionPaid ?? 0;
-                                    const effectiveRemaining = tuitionAmount - (alreadyPaid + receivedTuitionAmount);
-                                    if (receivedTuitionAmount > 0 && effectiveRemaining > 0) {
+                                    const effectiveRemaining = Number(tuitionAmount || 0) - (alreadyPaid + Number(receivedTuitionAmount || 0));
+                                    if (Number(receivedTuitionAmount || 0) > 0 && effectiveRemaining > 0) {
                                       return (
                                         <div className="flex flex-col items-end">
                                           <span className="text-[10px] text-amber-700 font-semibold uppercase tracking-wide">Remaining</span>
                                           <span className="font-mono font-bold text-amber-800 text-xs">₨ {effectiveRemaining.toLocaleString()}</span>
                                         </div>
                                       );
-                                    } else if (receivedTuitionAmount > 0 && effectiveRemaining <= 0) {
+                                    } else if (Number(receivedTuitionAmount || 0) > 0 && effectiveRemaining <= 0) {
                                       return (
                                         <div className="flex flex-col items-end">
                                           <span className="text-[10px] text-emerald-700 font-semibold uppercase tracking-wide">Full Amount</span>
@@ -2322,9 +2443,9 @@ export default function App() {
                           </div>
 
                           {/* Partial indicator in summary panel — accounts for previous partial payment */}
-                          {tuitionChecked && receivedTuitionAmount > 0 && (() => {
+                          {tuitionChecked && Number(receivedTuitionAmount || 0) > 0 && (() => {
                             const alreadyPaid = partialPaymentInfo?.tuitionPaid ?? 0;
-                            const effectiveRemaining = tuitionAmount - (alreadyPaid + receivedTuitionAmount);
+                            const effectiveRemaining = Number(tuitionAmount || 0) - (alreadyPaid + Number(receivedTuitionAmount || 0));
                             if (effectiveRemaining > 0) {
                               return (
                                 <div className="mt-2 text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg">
@@ -2417,8 +2538,8 @@ export default function App() {
 
                     {/* School Info Receipt Title */}
                     <div className="text-center pb-4 border-b border-slate-100">
-                      <h3 className="font-semibold text-slate-800 uppercase text-base tracking-wide">Khyber Academy School</h3>
-                      <p className="text-[10px] text-slate-400 mt-1 uppercase">Main Sector G-10/4, Islamabad • Helpline: 051-123456</p>
+                      <h3 className="font-semibold text-slate-800 uppercase text-base tracking-wide">National School System</h3>
+                      <p className="text-[10px] text-slate-400 mt-1 uppercase">Helpline: 051-123456</p>
                       <p className="text-xs font-bold text-[#1B2D5B] mt-2 uppercase tracking-wide">FEE CHALLAN / RECEIPT VOUCHER</p>
                     </div>
 
@@ -2431,13 +2552,13 @@ export default function App() {
                       <div className="space-y-1 text-right">
                         <div>Receipt No: <span className="font-mono font-bold text-[#1B2D5B]">{receiptPreview.receiptNo}</span></div>
                         <div>Class & Section: <span className="font-bold text-slate-800">{receiptPreview.student.classGrade} ({receiptPreview.student.section})</span></div>
-                        <div>Billing Period: <span className="font-bold text-slate-800 bg-slate-50 px-2 py-0.5 rounded inline-block">{receiptPreview.month} {receiptPreview.year}</span></div>
+                        <div>Fee Month: <span className="font-bold text-slate-800 bg-slate-50 px-2 py-0.5 rounded inline-block">{receiptPreview.month} {receiptPreview.year}</span></div>
                       </div>
                     </div>
 
                     {/* Payment Specs table */}
                     <div className="border-t border-b border-slate-100 my-3 py-3">
-                      <div className="text-[10px] font-bold text-[#1B2D5B] uppercase tracking-wider mb-2 select-none">Item Breakdown</div>
+                      <div className="text-[10px] font-bold text-[#1B2D5B] uppercase tracking-wider mb-2 select-none">Fee Details</div>
                       <div className="text-xs space-y-3 font-medium text-slate-600">
                         {receiptPreview.tuitionPaid > 0 && (
                           <div className="flex justify-between">
@@ -2467,15 +2588,23 @@ export default function App() {
                     </div>
 
                     {/* Total info */}
-                    <div className="flex justify-between items-center py-3">
+                    <div className="border-t border-dashed border-slate-200 pt-3 mt-3 flex justify-between items-start text-xs">
                       <div>
                         <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Payment Method</div>
-                        <div className="text-xs font-bold text-slate-700 mt-0.5">{receiptPreview.paymentMethod}</div>
+                        <div className="text-xs font-bold text-slate-705 text-slate-700 mt-0.5">{receiptPreview.paymentMethod}</div>
                       </div>
-                      <div className="text-right">
-                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">RECEIVED TOTAL</div>
-                        <div className="text-lg font-bold font-mono text-[#1B2D5B] mt-0.5">
-                          ₨ {receiptPreview.total.toLocaleString()}
+                      <div className="space-y-1.5 text-right w-48">
+                        <div className="flex justify-between text-xs font-medium">
+                          <span className="text-slate-500">Total Amount:</span>
+                          <span className="font-mono font-semibold text-slate-800">₨ {(receiptPreview.totalAmount ?? receiptPreview.total).toLocaleString()}</span>
+                        </div>
+                        <div className="flex justify-between text-xs font-medium">
+                          <span className="text-slate-500">Received Amount:</span>
+                          <span className="font-mono font-semibold text-emerald-700">₨ {(receiptPreview.receivedAmount ?? receiptPreview.total).toLocaleString()}</span>
+                        </div>
+                        <div className="flex justify-between text-xs border-t border-slate-100 pt-1.5 mt-1.5">
+                          <span className="text-slate-700 font-bold">Remaining Amount:</span>
+                          <span className="font-mono font-bold text-rose-700">₨ {(receiptPreview.remainingAmount ?? 0).toLocaleString()}</span>
                         </div>
                       </div>
                     </div>
@@ -2517,6 +2646,15 @@ export default function App() {
                   />
                 </div>
 
+                <button
+                  id="print-registry-btn"
+                  onClick={handlePrintRegistry}
+                  className="px-4 py-2 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-[#1B2D5B] transition-all flex items-center gap-2 cursor-pointer shadow-sm shrink-0 uppercase tracking-wider"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print Registry</span>
+                </button>
+
                 <div className="flex flex-wrap items-center gap-3">
                   {/* Class grade dropdown filters */}
                   <select
@@ -2550,11 +2688,41 @@ export default function App() {
 
               {/* Main Directory Table list card */}
               <div className="bg-white border border-slate-100 rounded-xl shadow-sm overflow-hidden">
-                <div className="p-6 border-b border-slate-100 flex justify-between items-center flex-wrap gap-2 bg-slate-50/50">
+                <div className="p-6 border-b border-slate-100 flex justify-between items-center flex-wrap gap-4 bg-slate-50/50">
                   <div>
                     <h3 className="text-base font-semibold text-slate-800 tracking-tight">Student Enrollment Register</h3>
                     <p className="text-xs text-slate-400 mt-1">Showing {filteredStudents.length} of {students.length} students enrolled in the school database.</p>
                   </div>
+
+                  {/* Bulk Actions Panel */}
+                  <div className="flex items-center gap-3">
+                    <button
+                      id="bulk-delete-btn"
+                      onClick={handleBulkDeleteStudents}
+                      disabled={selectedStudentIds.length === 0}
+                      className={`px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 shadow-sm ${
+                        selectedStudentIds.length > 0
+                          ? 'bg-rose-600 hover:bg-rose-700 text-white cursor-pointer hover:shadow'
+                          : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
+                      }`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete ({selectedStudentIds.length})</span>
+                    </button>
+                    <button
+                      id="bulk-promote-btn"
+                      disabled={selectedStudentIds.length === 0}
+                      className={`px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 shadow-sm ${
+                        selectedStudentIds.length > 0
+                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer hover:shadow'
+                          : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
+                      }`}
+                    >
+                      <ArrowUpCircle className="w-3.5 h-3.5" />
+                      <span>Promote ({selectedStudentIds.length})</span>
+                    </button>
+                  </div>
+
                   <span className="text-[10px] bg-slate-100 text-[#1B2D5B] px-3 py-1 rounded-full font-bold tracking-wider uppercase">{currentMonthName} Billing Period</span>
                 </div>
 
@@ -2575,8 +2743,16 @@ export default function App() {
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm table-fixed">
-                      <thead className="bg-[#F4F6FB] border-b border-slate-100 text-slate-550 text-slate-500 uppercase text-[10px] font-bold tracking-wider">
+                       <thead className="bg-[#F4F6FB] border-b border-slate-100 text-slate-500 uppercase text-[10px] font-bold tracking-wider">
                         <tr>
+                          <th className="px-6 py-3.5 w-16 text-center">
+                            <input
+                              type="checkbox"
+                              checked={filteredStudents.length > 0 && filteredStudents.every(s => selectedStudentIds.includes(s.id))}
+                              onChange={handleToggleSelectAll}
+                              className="w-4 h-4 text-[#1B2D5B] border-slate-300 rounded focus:ring-[#1B2D5B] cursor-pointer"
+                            />
+                          </th>
                           <th className="px-6 py-3.5 w-32">Student ID</th>
                           <th className="px-6 py-3.5 w-60">Full Name</th>
                           <th className="px-6 py-3.5 w-32">Class</th>
@@ -2593,6 +2769,14 @@ export default function App() {
                               onClick={() => navigateToStudentDetails(student.id)}
                               className="hover:bg-slate-50/70 cursor-pointer transition-colors group"
                             >
+                              <td className="px-6 py-4 w-16 text-center" onClick={(e) => { e.stopPropagation(); }}>
+                                 <input
+                                   type="checkbox"
+                                   checked={selectedStudentIds.includes(student.id)}
+                                   onChange={() => handleToggleSelectStudent(student.id)}
+                                   className="w-4 h-4 text-[#1B2D5B] border-slate-300 rounded focus:ring-[#1B2D5B] cursor-pointer"
+                                 />
+                               </td>
                               <td className="px-6 py-4 font-mono font-medium text-slate-800 text-[13px] group-hover:text-[#1B2D5B]">
                                 {student.id}
                               </td>
@@ -2952,18 +3136,17 @@ export default function App() {
             <div id="printable-receipt-card" className="border border-slate-200 rounded-xl p-5 md:p-6 bg-slate-50/50 relative overflow-hidden text-xs">
 
               {/* STAMP */}
-              <div className="absolute right-4 top-24 transform rotate-12 bg-white/95 text-emerald-700 border border-emerald-355 border-emerald-300 rounded-lg px-4 py-1.5 font-mono font-bold text-lg tracking-widest text-center pointer-events-none select-none shadow-sm">
-                PAID
-              </div>
+              {!printReceiptData.historyOnly && (
+                <div className="absolute right-4 top-24 transform rotate-12 bg-white/95 text-emerald-700 border border-emerald-355 border-emerald-300 rounded-lg px-4 py-1.5 font-mono font-bold text-lg tracking-widest text-center pointer-events-none select-none shadow-sm">
+                  PAID
+                </div>
+              )}
 
               {/* Title Section */}
-              <div className="text-center pb-4 border-b border-dashed border-slate-200">
-                <div className="inline-block p-1.5 bg-[#1B2D5B] text-white rounded-lg mb-2">
-                  <School className="w-5 h-5" />
-                </div>
-                <h4 className="font-mono font-bold text-slate-800 uppercase text-sm tracking-tight leading-none">Khyber Academy School</h4>
-                <p className="text-[9px] font-bold text-slate-400 uppercase mt-1.5 leading-none">Street 42, G10 Markaz Sector, Islamabad • Helpline: 051-123456</p>
-                <p className="text-[10px] font-semibold text-[#1B2D5B] mt-2.5 tracking-wider font-mono">
+              <div className="text-center pb-3.5 border-b border-dashed border-slate-200">
+                <h4 className="font-mono font-bold text-[#1B2D5B] uppercase text-sm tracking-tight leading-none">National School System</h4>
+                <p className="text-[9px] font-bold text-slate-400 uppercase mt-1 leading-none">Helpline: 051-123456</p>
+                <p className="text-[10px] font-bold text-slate-650 mt-2 tracking-wider font-mono">
                   {printReceiptData.historyOnly ? "ACADEMIC FEE HISTORY BILL" : "OFFICIAL TRANSACTION RECEIPT"}
                 </p>
               </div>
@@ -3013,12 +3196,12 @@ export default function App() {
                     <div>Student Name: <strong className="text-slate-800 font-semibold">{printReceiptData.studentName}</strong></div>
                     <div>Deposit Date: <strong className="text-slate-800 font-semibold font-mono">{printReceiptData.paymentDate}</strong></div>
                     <div>Class Details: <strong className="text-slate-800 font-semibold">{printReceiptData.classGrade} (Sec {printReceiptData.section})</strong></div>
-                    <div>Billing Cycle: <strong className="text-[#1B2D5B] font-semibold uppercase font-mono">{printReceiptData.month} {printReceiptData.year}</strong></div>
+                    <div>Fee Month: <strong className="text-[#1B2D5B] font-semibold uppercase font-mono">{printReceiptData.month} {printReceiptData.year}</strong></div>
                   </div>
 
                   {/* Components detailed table list */}
                   <div className="border-t border-b border-dashed border-slate-300 py-3">
-                    <div className="text-[10px] font-semibold text-slate-600 uppercase tracking-wider block mb-1.5">Voucher Items Detail</div>
+                    <div className="text-[10px] font-semibold text-slate-600 uppercase tracking-wider block mb-1.5">Fee Details</div>
                     <div className="space-y-1.5 font-medium leading-relaxed text-[11px]">
                       {printReceiptData.tuitionPaid > 0 && (
                         <div className="flex justify-between">
@@ -3047,15 +3230,23 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="flex justify-between items-center py-1">
+                  <div className="border-t border-dashed border-slate-300 pt-3 mt-3 flex justify-between items-start">
                     <div>
-                      <div className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">PAID VIA</div>
-                      <div className="text-xs font-bold text-slate-705 text-slate-700 uppercase tracking-tight">{printReceiptData.paymentMethod}</div>
+                      <div className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">PAID VIA</div>
+                      <div className="text-xs font-bold text-slate-700 uppercase mt-0.5">{printReceiptData.paymentMethod}</div>
                     </div>
-                    <div className="text-right">
-                      <div className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">PAYMENT SECURED TOTAL</div>
-                      <div className="text-base font-bold font-mono text-[#1B2D5B]">
-                        ₨ {printReceiptData.totalPaid.toLocaleString()} PKR
+                    <div className="space-y-1.5 text-right w-44">
+                      <div className="flex justify-between text-[11px]">
+                        <span className="text-slate-500 font-medium">Total Amount:</span>
+                        <span className="font-mono font-semibold text-slate-800">₨ {(printReceiptData.totalAmount ?? printReceiptData.totalPaid).toLocaleString()}</span>
+                      </div>
+                      <div className="flex justify-between text-[11px]">
+                        <span className="text-slate-500 font-medium">Received Amount:</span>
+                        <span className="font-mono font-semibold text-emerald-700">₨ {printReceiptData.totalPaid.toLocaleString()}</span>
+                      </div>
+                      <div className="flex justify-between text-[11px] border-t border-slate-200 pt-1.5 mt-1.5">
+                        <span className="text-slate-700 font-bold">Remaining Amount:</span>
+                        <span className="font-mono font-bold text-rose-700">₨ {(printReceiptData.remainingAmount ?? 0).toLocaleString()}</span>
                       </div>
                     </div>
                   </div>
@@ -3063,11 +3254,13 @@ export default function App() {
               )}
 
               {/* Bottom legal notice */}
-              <div className="mt-5 pt-3 border-t border-dashed border-slate-200 text-center text-[10px] text-slate-450 text-slate-500 space-y-1.5 leading-normal">
-                <p className="font-semibold text-emerald-700 uppercase tracking-tight">✓ SMS Receipt dispatched to mobile No: {printReceiptData.historyOnly ? printReceiptData.student.parentMobile : printReceiptData.parentMobile}</p>
-                <p>This is an electronically generated secured receipt statement and does not require signatures.</p>
-                <p className="text-[9px] text-slate-400">© 2026 Khyber Academy School Inc. Islamabad. All rights reserved.</p>
-              </div>
+              {!printReceiptData.historyOnly && (
+                <div className="mt-5 pt-3 border-t border-dashed border-slate-200 text-center text-[10px] text-slate-450 text-slate-500 space-y-1.5 leading-normal">
+                  <p className="font-semibold text-emerald-700 uppercase tracking-tight">✓ SMS Receipt dispatched to mobile No: {printReceiptData.historyOnly ? printReceiptData.student.parentMobile : printReceiptData.parentMobile}</p>
+                  <p>This is an electronically generated secured receipt statement and does not require signatures.</p>
+                  <p className="text-[9px] text-slate-400">© 2026 National School System. All rights reserved.</p>
+                </div>
+              )}
 
             </div>
 
@@ -3094,6 +3287,116 @@ export default function App() {
                 Done / Back
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* FULL-SCREEN SUBMISSION LOADER OVERLAY */}
+      {isSubmittingFee && (
+        <div id="submitting-loader" className="fixed inset-0 z-50 bg-[#1B2D5B]/20 backdrop-blur-xs flex flex-col items-center justify-center p-4">
+          <div className="bg-white rounded-2xl p-8 max-w-xs w-full shadow-2xl border border-slate-105 border-slate-100 flex flex-col items-center space-y-4 text-center animate-pulse duration-[3000ms]">
+            {/* Spinning Indicator */}
+            <div className="relative w-16 h-16">
+              <div className="absolute inset-0 rounded-full border-4 border-slate-100"></div>
+              <div className="absolute inset-0 rounded-full border-4 border-t-transparent border-[#1B2D5B] animate-spin"></div>
+            </div>
+            <div>
+              <h4 className="font-bold text-slate-800 text-sm">{loaderTitle}</h4>
+              <p className="text-[11px] text-slate-400 mt-1 font-medium">{loaderSubtitle}</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DYNAMIC STYLE INJECTION FOR PAGE SIZES */}
+      {showPrintOverlay && printReceiptData?.historyOnly ? (
+        <style>{`
+          @media print {
+            @page {
+              size: A4 portrait !important;
+              margin: 0 !important;
+            }
+          }
+        `}</style>
+      ) : printTarget === 'receipt' || (showPrintOverlay && printReceiptData) ? (
+        <style>{`
+          @media print {
+            @page {
+              size: 105mm 148mm !important;
+              margin: 0 !important;
+            }
+          }
+        `}</style>
+      ) : printTarget === 'registry' ? (
+        <style>{`
+          @media print {
+            @page {
+              size: A4 portrait !important;
+              margin: 0 !important;
+            }
+          }
+        `}</style>
+      ) : null}
+
+      {/* PRINTABLE STUDENT REGISTRY TABLE DIRECTORY */}
+      {printTarget === 'registry' && (
+        <div id="printable-student-registry" className="p-8 bg-white text-slate-800">
+          <div className="text-center pb-6 border-b border-slate-300 mb-6 font-sans">
+            <h2 className="font-sans font-extrabold text-slate-800 uppercase text-lg tracking-tight">National School System</h2>
+            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">Official Student Registry Directory</p>
+            <div className="flex justify-center gap-4 text-[10px] font-mono font-bold text-slate-500 mt-3.5">
+              <span>DATE: {getTodayDateString()}</span>
+              <span>•</span>
+              <span>GRADE FILTER: {selectedClassFilter.toUpperCase()}</span>
+              <span>•</span>
+              <span>RECORD COUNT: {filteredStudents.length} STUDENTS</span>
+            </div>
+          </div>
+
+          <table className="w-full text-left text-xs border-collapse border border-slate-300 font-sans">
+            <thead>
+              <tr className="bg-slate-100 border-b border-slate-300 text-slate-705 text-slate-700 text-[10px] font-bold uppercase">
+                <th className="px-4 py-2 border-r border-slate-300 w-24">Student ID</th>
+                <th className="px-4 py-2 border-r border-slate-300 w-48">Full Name</th>
+                <th className="px-4 py-2 border-r border-slate-300 w-36">Class</th>
+                <th className="px-4 py-2 border-r border-slate-300 w-36">Parent Mobile</th>
+                <th className="px-4 py-2 w-36">{currentMonthName.toUpperCase()} FEE STATUS</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 text-slate-700 text-[11px]">
+              {filteredStudents.map(student => {
+                const status = getStudentMonthStatus(student, currentMonthName, currentYearVal);
+                return (
+                  <tr key={student.id} className="border-b border-slate-250 border-slate-200">
+                    <td className="px-4 py-2 border-r border-slate-300 font-mono font-semibold">
+                      {student.id}
+                    </td>
+                    <td className="px-4 py-2 border-r border-slate-300 font-bold text-slate-850 text-slate-800">
+                      {student.name}
+                    </td>
+                    <td className="px-4 py-2 border-r border-slate-300 font-semibold text-slate-650">
+                      {student.classGrade} ({student.section})
+                    </td>
+                    <td className="px-4 py-2 border-r border-slate-300 font-mono text-slate-600">
+                      {student.parentMobile}
+                    </td>
+                    <td className="px-4 py-2">
+                      <span className={`font-bold uppercase ${
+                        status === 'PAID' ? 'text-emerald-700' :
+                        status === 'PARTIAL' ? 'text-amber-700' :
+                        status === 'INACTIVE' ? 'text-slate-400' : 'text-rose-700'
+                      }`}>
+                        {status}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          <div className="mt-8 pt-4 border-t border-slate-200 text-center text-[9px] text-slate-400 font-mono">
+            <p>© 2026 National School System. All rights reserved. Generated securely on {getTodayDisplayString()}</p>
           </div>
         </div>
       )}
