@@ -3309,7 +3309,7 @@ export default function App() {
 
               {/* STAMP */}
               {!printReceiptData.historyOnly && (
-                <div className="absolute right-4 top-6 transform rotate-12 bg-white/95 text-emerald-700 border border-emerald-300 rounded-lg px-4 py-1.5 font-mono font-bold text-lg tracking-widest text-center pointer-events-none select-none shadow-sm">
+                <div className="absolute right-1 top-6 transform rotate-12 bg-white/95 text-emerald-700 border border-emerald-300 rounded-lg px-4 py-1.5 font-mono font-bold text-lg tracking-widest text-center pointer-events-none select-none shadow-sm">
                   PAID
                 </div>
               )}
@@ -3751,7 +3751,7 @@ export default function App() {
         <style>{`
           @media print {
             @page {
-              size: 105mm 148mm !important;
+              size: A6 portrait !important;
               margin: 0 !important;
             }
           }
