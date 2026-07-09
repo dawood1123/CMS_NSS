@@ -720,6 +720,24 @@ export default function App() {
   const [admAdmissionDate, setAdmAdmissionDate] = useState<string>(getTodayDateString());
   const [admFormError, setAdmFormError] = useState<string | null>(null);
 
+  // --- EDIT STUDENT PROFILE STATE ---
+  const [isEditingStudent, setIsEditingStudent] = useState<boolean>(false);
+  const [editStudentId, setEditStudentId] = useState<string>('');
+  const [editFullName, setEditFullName] = useState<string>('');
+  const [editFatherName, setEditFatherName] = useState<string>('');
+  const [editDob, setEditDob] = useState<string>('');
+  const [editGender, setEditGender] = useState<'Male' | 'Female' | 'Other'>('Male');
+  const [editClass, setEditClass] = useState<string>('New Nursery');
+  const [editSection, setEditSection] = useState<'A' | 'B' | 'C'>('A');
+  const [editStudentMobile, setEditStudentMobile] = useState<string>('');
+  const [editGuardianName, setEditGuardianName] = useState<string>('');
+  const [editParentMobile, setEditParentMobile] = useState<string>('');
+  const [editParentEmail, setEditParentEmail] = useState<string>('');
+  const [editAddress, setEditAddress] = useState<string>('');
+  const [editAdmissionDate, setEditAdmissionDate] = useState<string>('');
+  const [editPhotoUrl, setEditPhotoUrl] = useState<string>('');
+  const [editFormError, setEditFormError] = useState<string | null>(null);
+
   const clearAdmissionForm = () => {
     setAdmFullName('');
     setAdmFatherName('');
@@ -828,6 +846,92 @@ export default function App() {
     // Reset admission state & navigate to Student List
     clearAdmissionForm();
     setActiveTab('student_list');
+  };
+
+  const handleUpdateStudent = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    // Validation
+    if (!editFullName.trim()) {
+      setEditFormError("Student Full Name is required.");
+      return;
+    }
+    if (!editFatherName.trim()) {
+      setEditFormError("Student Father's Name is required.");
+      return;
+    }
+    if (!editDob) {
+      setEditFormError("Student Date of Birth is required.");
+      return;
+    }
+    if (!editGuardianName.trim()) {
+      setEditFormError("Parent or Guardian Name is required.");
+      return;
+    }
+    if (!editParentMobile.trim()) {
+      setEditFormError("Parent Mobile Number is required.");
+      return;
+    }
+    if (editParentMobile.length !== 11) {
+      setEditFormError("Parent Mobile Number must be exactly 11 digits starting with 0.");
+      return;
+    }
+    if (editStudentMobile && editStudentMobile.length !== 11) {
+      setEditFormError("Student Mobile Number must be exactly 11 digits starting with 0 if provided.");
+      return;
+    }
+    if (!editAddress.trim()) {
+      setEditFormError("Residential Address is required.");
+      return;
+    }
+
+    const currentStudent = students.find(s => s.id === editStudentId);
+    if (!currentStudent) {
+      setEditFormError("Error: Student record not found.");
+      return;
+    }
+
+    const updatedStudent: Student = {
+      ...currentStudent,
+      name: editFullName.trim(),
+      fatherName: editFatherName.trim(),
+      dateOfBirth: editDob,
+      gender: editGender,
+      classGrade: editClass,
+      section: editSection,
+      studentMobile: editStudentMobile.trim() || undefined,
+      guardianName: editGuardianName.trim(),
+      parentMobile: editParentMobile.trim(),
+      parentEmail: editParentEmail.trim() || undefined,
+      address: editAddress.trim(),
+      admissionDate: editAdmissionDate,
+      photoUrl: editPhotoUrl.trim() || undefined
+    };
+
+    try {
+      setLoaderTitle('Updating Student Profile');
+      setLoaderSubtitle(`Syncing changes for student ${editFullName} (${editStudentId}) to the database...`);
+      setIsSubmittingFee(true);
+
+      if (isFirebaseConfigured && db) {
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'students', editStudentId), cleanUndefined(updatedStudent));
+        await batch.commit();
+      } else {
+        setStudents(prev => prev.map(s => s.id === editStudentId ? updatedStudent : s));
+      }
+
+      setIsEditingStudent(false);
+      setToastMessage({
+        type: 'success',
+        text: `Student ${editFullName} (${editStudentId}) profile has been updated successfully!`
+      });
+    } catch (err: any) {
+      console.error("Error updating student profile:", err);
+      alert("Error updating student: " + err.message);
+    } finally {
+      setIsSubmittingFee(false);
+    }
   };
 
   // --- WINDOW 1: PROCESS FEE SUBMISSION ---
@@ -1516,6 +1620,33 @@ export default function App() {
                     >
                       <Coins className="w-4 h-4" />
                       <span>Collect / Submit Fee</span>
+                    </button>
+                  )}
+                  {selectedStudentDetailed && currentUser?.role === 'super_admin' && (
+                    <button
+                      id="edit-student-profile-btn"
+                      onClick={() => {
+                        setEditStudentId(selectedStudentDetailed.id);
+                        setEditFullName(selectedStudentDetailed.name);
+                        setEditFatherName(selectedStudentDetailed.fatherName);
+                        setEditDob(selectedStudentDetailed.dateOfBirth);
+                        setEditGender(selectedStudentDetailed.gender);
+                        setEditClass(selectedStudentDetailed.classGrade);
+                        setEditSection(selectedStudentDetailed.section);
+                        setEditStudentMobile(selectedStudentDetailed.studentMobile || '');
+                        setEditGuardianName(selectedStudentDetailed.guardianName);
+                        setEditParentMobile(selectedStudentDetailed.parentMobile);
+                        setEditParentEmail(selectedStudentDetailed.parentEmail || '');
+                        setEditAddress(selectedStudentDetailed.address);
+                        setEditAdmissionDate(selectedStudentDetailed.admissionDate);
+                        setEditPhotoUrl(selectedStudentDetailed.photoUrl || '');
+                        setEditFormError(null);
+                        setIsEditingStudent(true);
+                      }}
+                      className="inline-flex items-center space-x-2 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold shadow-sm transition-all duration-150 uppercase tracking-wider cursor-pointer border border-slate-200"
+                    >
+                      <User className="w-4 h-4 text-slate-500" />
+                      <span>Edit Profile</span>
                     </button>
                   )}
                   {selectedStudentDetailed && (
@@ -3341,6 +3472,264 @@ export default function App() {
           </div>
         </div>
       )}
+      {/* EDIT STUDENT PROFILE MODAL */}
+      <AnimatePresence>
+        {isEditingStudent && (
+          <div className="fixed inset-0 z-50 bg-[#1B2D5B]/30 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-white rounded-2xl border border-slate-100 shadow-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto"
+            >
+              <form onSubmit={handleUpdateStudent} className="p-8 space-y-8">
+                <div className="pb-4 border-b border-slate-100 flex justify-between items-start flex-wrap gap-4">
+                  <div>
+                    <h3 className="text-base font-semibold text-slate-800 tracking-tight">Edit Student Profile</h3>
+                    <p className="text-xs text-slate-400 mt-1">Modify personal, class, and guardian information for this student.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingStudent(false)}
+                    className="text-slate-400 hover:text-slate-600 font-semibold text-xs uppercase tracking-wider cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+
+                {editFormError && (
+                  <div className="p-4 bg-rose-50 border border-rose-100 text-rose-800 text-xs font-semibold rounded-lg flex items-center space-x-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+                    <span>{editFormError}</span>
+                  </div>
+                )}
+
+                <div className="space-y-8">
+                  {/* Section 1: Personal info */}
+                  <div className="space-y-4">
+                    <div className="flex items-center space-x-2">
+                      <span className="w-6 h-6 rounded-lg bg-slate-100 text-[#1B2D5B] font-semibold text-xs inline-flex items-center justify-center">1</span>
+                      <h4 className="text-xs font-semibold text-slate-800 tracking-wider uppercase">Personal Information</h4>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase">Student ID (Read-only)</label>
+                        <input
+                          type="text"
+                          value={editStudentId}
+                          disabled
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-100 text-sm text-slate-500 font-mono cursor-not-allowed"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase">Student Full Name *</label>
+                        <input
+                          type="text"
+                          value={editFullName}
+                          onChange={(e) => setEditFullName(e.target.value)}
+                          placeholder="Full Name"
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all"
+                          required
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase">Father's Name *</label>
+                        <input
+                          type="text"
+                          value={editFatherName}
+                          onChange={(e) => setEditFatherName(e.target.value)}
+                          placeholder="Father's Name"
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all"
+                          required
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase">Date of Birth *</label>
+                        <input
+                          type="date"
+                          value={editDob}
+                          onChange={(e) => setEditDob(e.target.value)}
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all font-mono"
+                          required
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase">Gender *</label>
+                        <select
+                          value={editGender}
+                          onChange={(e) => setEditGender(e.target.value as 'Male' | 'Female' | 'Other')}
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all cursor-pointer font-medium"
+                        >
+                          <option value="Male">Male</option>
+                          <option value="Female">Female</option>
+                          <option value="Other">Other</option>
+                        </select>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase">Admission Date *</label>
+                        <input
+                          type="date"
+                          value={editAdmissionDate}
+                          onChange={(e) => setEditAdmissionDate(e.target.value)}
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all font-mono"
+                          required
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Section 2: Class assignment */}
+                  <div className="space-y-4">
+                    <div className="flex items-center space-x-2">
+                      <span className="w-6 h-6 rounded-lg bg-slate-100 text-[#1B2D5B] font-semibold text-xs inline-flex items-center justify-center">2</span>
+                      <h4 className="text-xs font-semibold text-slate-800 tracking-wider uppercase">Class Assignment</h4>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase">Target Class *</label>
+                        <select
+                          value={editClass}
+                          onChange={(e) => setEditClass(e.target.value)}
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all cursor-pointer font-medium"
+                        >
+                          <option value="New Nursery">New Nursery</option>
+                          <option value="Nursery">Nursery</option>
+                          <option value="Prep">Prep</option>
+                          <option value="Grade 1">Grade 1</option>
+                          <option value="Grade 2">Grade 2</option>
+                          <option value="Grade 3">Grade 3</option>
+                          <option value="Grade 4">Grade 4</option>
+                          <option value="Grade 5">Grade 5</option>
+                          <option value="Grade 6">Grade 6</option>
+                          <option value="Grade 7">Grade 7</option>
+                          <option value="Grade 8">Grade 8</option>
+                          <option value="Grade 9">Grade 9</option>
+                          <option value="Grade 10">Grade 10</option>
+                        </select>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase">Section *</label>
+                        <select
+                          value={editSection}
+                          onChange={(e) => setEditSection(e.target.value as 'A' | 'B' | 'C')}
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all cursor-pointer font-medium"
+                        >
+                          <option value="A">A</option>
+                          <option value="B">B</option>
+                          <option value="C">C</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Section 3: Guardian Details */}
+                  <div className="space-y-4">
+                    <div className="flex items-center space-x-2">
+                      <span className="w-6 h-6 rounded-lg bg-slate-100 text-[#1B2D5B] font-semibold text-xs inline-flex items-center justify-center">3</span>
+                      <h4 className="text-xs font-semibold text-slate-800 tracking-wider uppercase">Guardian & Contact Information</h4>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase">Father / Guardian Full Name *</label>
+                        <input
+                          type="text"
+                          value={editGuardianName}
+                          onChange={(e) => setEditGuardianName(e.target.value)}
+                          placeholder="Father or Guardian Name"
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all"
+                          required
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase">Parent Contact Mobile *</label>
+                        <input
+                          type="text"
+                          value={editParentMobile}
+                          onChange={(e) => setEditParentMobile(formatPhoneNumber(e.target.value))}
+                          placeholder="e.g. 03001234567"
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all font-mono"
+                          required
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase">Guardian Email Address</label>
+                        <input
+                          type="email"
+                          value={editParentEmail}
+                          onChange={(e) => setEditParentEmail(e.target.value)}
+                          placeholder="e.g. parent@gmail.com (Optional)"
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase">Student Own Mobile</label>
+                        <input
+                          type="text"
+                          value={editStudentMobile}
+                          onChange={(e) => setEditStudentMobile(formatPhoneNumber(e.target.value))}
+                          placeholder="e.g. 03451122334 (Optional)"
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all font-mono"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5 sm:col-span-2">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase">Student Photo URL (Optional)</label>
+                        <input
+                          type="text"
+                          value={editPhotoUrl}
+                          onChange={(e) => setEditPhotoUrl(e.target.value)}
+                          placeholder="https://example.com/photo.jpg"
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-3 space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase">Residency Address *</label>
+                        <textarea
+                          value={editAddress}
+                          onChange={(e) => setEditAddress(e.target.value)}
+                          placeholder="Please provide full domestic/mailing address..."
+                          rows={2}
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all"
+                          required
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-6 border-t border-slate-100 flex justify-end space-x-3">
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingStudent(false)}
+                    className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold uppercase tracking-wider duration-150 transition-all cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold uppercase tracking-wider duration-150 transition-all shadow-md cursor-pointer"
+                  >
+                    Save Changes
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* DYNAMIC STYLE INJECTION FOR PAGE SIZES */}
       {showPrintOverlay && printReceiptData?.historyOnly ? (
