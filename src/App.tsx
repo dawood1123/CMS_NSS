@@ -34,6 +34,8 @@ import {
   ShieldCheck,
   ShieldAlert,
   Key,
+  Maximize2,
+  Minimize2,
   Trash2,
   ArrowUpCircle
 } from 'lucide-react';
@@ -69,6 +71,12 @@ const getTodayDisplayString = () => {
     day: 'numeric'
   };
   return new Date().toLocaleDateString('en-US', options);
+};
+const formatDateDDMMYYYY = (dateValue?: string) => {
+  if (!dateValue) return '';
+  const [year, month, day] = dateValue.split('-');
+  if (!year || !month || !day) return dateValue;
+  return `${day}-${month}-${year}`;
 };
 
 const formatPhoneNumber = (value: string) => {
@@ -111,6 +119,8 @@ const buildStudentId = (admissionYear: number, sequence: number) => {
   const yearPrefix = String(admissionYear).slice(-2);
   return `${yearPrefix}${String(sequence).padStart(4, '0')}`;
 };
+const LEGACY_PAID_MONTHS_YEAR = 2026;
+
 
 export default function App() {
   // --- AUTHENTICATION STATE ---
@@ -136,6 +146,33 @@ export default function App() {
   const [payments, setPayments] = useState<FeePayment[]>(INITIAL_ALL_PAYMENTS);
   const [activeTab, setActiveTab] = useState<'dashboard' | 'fee_submission' | 'student_list' | 'new_admission'>('dashboard');
   const [currentDashboardDate, setCurrentDashboardDate] = useState<string>(getTodayDateString());
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const syncFullscreenState = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+
+    syncFullscreenState();
+    document.addEventListener('fullscreenchange', syncFullscreenState);
+
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFullscreenState);
+    };
+  }, []);
+
+  const handleToggleFullscreen = async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch (err) {
+      console.error('Unable to toggle fullscreen mode:', err);
+      setToastMessage({ type: 'info', text: 'Fullscreen mode is not available in this browser window.' });
+    }
+  };
 
   useEffect(() => {
     const syncDashboardDate = () => {
@@ -283,6 +320,7 @@ export default function App() {
 
   // Student detail state (Window 3 sub-navigation)
   const [selectedStudentDetailId, setSelectedStudentDetailId] = useState<string | null>(null);
+  const [detailAcademicYear, setDetailAcademicYear] = useState<number>(new Date().getFullYear());
 
   // Success Feedback
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'info'; text: string } | null>(null);
@@ -400,8 +438,8 @@ export default function App() {
   }, [activeTab, payments]);
 
   const currentReceiptNo = useMemo(() => {
-    return formatReceiptNumber(receiptSequence, 2026);
-  }, [receiptSequence]);
+    return formatReceiptNumber(receiptSequence, feeYear);
+  }, [receiptSequence, feeYear]);
 
   // Detected student on submission form
   const matchedSubmissionStudent = useMemo(() => {
@@ -413,16 +451,12 @@ export default function App() {
   const selectedYearPaidMonths = useMemo(() => {
     if (!matchedSubmissionStudent) return {};
 
-    // Start with default/initial paidMonths for 2026
-    const baseMonths = { ...matchedSubmissionStudent.paidMonths };
+    const baseMonths = feeYear === LEGACY_PAID_MONTHS_YEAR
+      ? { ...matchedSubmissionStudent.paidMonths }
+      : {};
 
-    // If the selected year is NOT 2026, we clear all default paidMonths.
-    // They will only be loaded if there are actual payments in the payments database for that year.
-    if (feeYear !== 2026) {
-      ALL_MONTHS.forEach(m => {
-        delete baseMonths[m];
-      });
-    }
+    // Legacy student.paidMonths belongs to the seeded 2026 data only. Other years
+    // are rebuilt from payment logs so paid buttons reset when the year changes.
 
     // Now, override with actual payments found in our payments database for this student and this selected feeYear!
     const studentPaymentsForYear = payments.filter(p => p.studentId === matchedSubmissionStudent.id && p.academicYear === feeYear);
@@ -561,6 +595,21 @@ export default function App() {
 
   const currentMonthName = getCurrentMonthName();
   const currentYearVal = new Date().getFullYear();
+  const academicYearOptions = useMemo(() => {
+    const years: number[] = [];
+    for (let y = currentYearVal - 1; y <= currentYearVal + 5; y++) {
+      years.push(y);
+    }
+    return years;
+  }, [currentYearVal]);
+  const visibleAcademicYear = selectedStudentDetailId
+    ? detailAcademicYear
+    : activeTab === 'fee_submission'
+      ? feeYear
+      : currentYearVal;
+  const paymentsForVisibleAcademicYear = useMemo(() => {
+    return payments.filter(payment => payment.academicYear === visibleAcademicYear);
+  }, [payments, visibleAcademicYear]);
 
   // Dynamic Month Status Checker for a student in a specific year and month
   const getStudentMonthStatus = (student: Student, month: string, year: number) => {
@@ -607,18 +656,20 @@ export default function App() {
 
   const selectedStudentPaymentsHistory = useMemo(() => {
     if (!selectedStudentDetailed) return [];
-    return payments.filter(p => p.studentId === selectedStudentDetailed.id && p.academicYear === 2026);
-  }, [selectedStudentDetailed, payments]);
+    return payments.filter(p => p.studentId === selectedStudentDetailed.id && p.academicYear === detailAcademicYear);
+  }, [selectedStudentDetailed, detailAcademicYear, payments]);
 
   const selectedStudentResolvedMonths = useMemo(() => {
     if (!selectedStudentDetailed) return {};
-    
-    const baseMonths = { ...selectedStudentDetailed.paidMonths };
-    const studentPaymentsFor2026 = payments.filter(p => p.studentId === selectedStudentDetailed.id && p.academicYear === 2026);
-    
-    studentPaymentsFor2026.forEach(p => {
+
+    const baseMonths = detailAcademicYear === LEGACY_PAID_MONTHS_YEAR
+      ? { ...selectedStudentDetailed.paidMonths }
+      : {};
+    const studentPaymentsForYear = payments.filter(p => p.studentId === selectedStudentDetailed.id && p.academicYear === detailAcademicYear);
+
+    studentPaymentsForYear.forEach(p => {
       const month = p.month;
-      const monthlyTuitionPayments = studentPaymentsFor2026.filter(pm => pm.month === month);
+      const monthlyTuitionPayments = studentPaymentsForYear.filter(pm => pm.month === month);
       const totalTuitionPaid = monthlyTuitionPayments.reduce((sum, pm) => sum + pm.tuitionFee, 0);
       const totalPaidOverall = monthlyTuitionPayments.reduce((sum, pm) => sum + pm.totalPaid, 0);
       const standardTuition = 3500;
@@ -651,7 +702,7 @@ export default function App() {
     });
 
     return baseMonths;
-  }, [selectedStudentDetailed, payments]);
+  }, [selectedStudentDetailed, detailAcademicYear, payments]);
 
   // --- WINDOW 4: ADMISSION FORM STATE ---
   const [admFullName, setAdmFullName] = useState<string>('');
@@ -800,28 +851,22 @@ export default function App() {
 
     const existingMonthRecord = selectedYearPaidMonths[feeMonth];
 
-    // Block if already FULLY paid (partiallyPaid months are allowed through)
     if (existingMonthRecord?.paid && !existingMonthRecord?.partiallyPaid) {
       alert(`Fee for month ${feeMonth} is already fully paid for ${matchedSubmissionStudent.name}!`);
       return;
     }
+
     setLoaderTitle('Generating Secure Challan');
     setLoaderSubtitle('Syncing database records and preparing your print receipt. Please wait...');
     setIsSubmittingFee(true);
 
     try {
-      // Determine if this is a partial payment (tuition received < full tuition amount)
       const isPartialTuition = tuitionChecked && (Number(receivedTuitionAmount || 0) < Number(tuitionAmount || 0));
-
-      // For partial tuition: figure out cumulative tuition paid (previous partial + this payment)
       const previousTuitionPaid = partialPaymentInfo?.tuitionPaid ?? 0;
       const cumulativeTuitionPaid = previousTuitionPaid + (tuitionChecked ? Number(receivedTuitionAmount || 0) : 0);
       const isTuitionNowFullyPaid = tuitionChecked && cumulativeTuitionPaid >= Number(tuitionAmount || 0);
-
-      // Final paid status: fully paid if tuition is either not selected or now fully covered AND no partial remaining
       const isFullyPaid = !isPartialTuition || isTuitionNowFullyPaid;
 
-      // Process payment receipt creation
       const newFeePayment: FeePayment = {
         receiptNo: currentReceiptNo,
         studentId: matchedSubmissionStudent.id,
@@ -836,7 +881,6 @@ export default function App() {
         remarks: remarks || undefined
       };
 
-      // Build the updated paidMonths entry
       const updatedMonthEntry = isFullyPaid
         ? {
           paid: true,
@@ -868,13 +912,15 @@ export default function App() {
             const batch = writeBatch(db);
             batch.set(doc(db, 'payments', currentReceiptNo), cleanUndefined(newFeePayment));
 
-            const updatedPaidMonths = {
-              ...matchedSubmissionStudent.paidMonths,
-              [feeMonth]: updatedMonthEntry
-            };
-            batch.update(doc(db, 'students', matchedSubmissionStudent.id), {
-              paidMonths: updatedPaidMonths
-            });
+            if (feeYear === LEGACY_PAID_MONTHS_YEAR) {
+              const updatedPaidMonths = {
+                ...matchedSubmissionStudent.paidMonths,
+                [feeMonth]: updatedMonthEntry
+              };
+              batch.update(doc(db, 'students', matchedSubmissionStudent.id), {
+                paidMonths: updatedPaidMonths
+              });
+            }
 
             await batch.commit();
             console.log(`Successfully logged fee payment ${currentReceiptNo} and updated student ${matchedSubmissionStudent.id} in Firestore.`);
@@ -886,26 +932,26 @@ export default function App() {
           handleFirestoreError(err, OperationType.WRITE, `payments/${currentReceiptNo}`);
         }
       } else {
-        // Fallback local state update
-        setStudents(prevStudents => {
-          return prevStudents.map(student => {
-            if (student.id === matchedSubmissionStudent.id) {
-              return {
-                ...student,
-                paidMonths: {
-                  ...student.paidMonths,
-                  [feeMonth]: updatedMonthEntry
-                }
-              };
-            }
-            return student;
+        if (feeYear === LEGACY_PAID_MONTHS_YEAR) {
+          setStudents(prevStudents => {
+            return prevStudents.map(student => {
+              if (student.id === matchedSubmissionStudent.id) {
+                return {
+                  ...student,
+                  paidMonths: {
+                    ...student.paidMonths,
+                    [feeMonth]: updatedMonthEntry
+                  }
+                };
+              }
+              return student;
+            });
           });
-        });
+        }
 
         setPayments(prev => [...prev, newFeePayment]);
       }
 
-      // Save incremented sequence to Firebase / local storage fallback
       try {
         await incrementReceiptNumber(receiptSequence);
         const nextNo = await getNextReceiptNumber();
@@ -914,7 +960,6 @@ export default function App() {
         console.error("Failed to increment/refresh receipt number:", err);
       }
 
-      // Calculate total expected amount of checked fields
       const totalAmountVal = (tuitionChecked ? Number(tuitionAmount || 0) : 0) +
         (transportChecked ? Number(transportAmount || 0) : 0) +
         (examChecked ? Number(examAmount || 0) : 0) +
@@ -922,7 +967,6 @@ export default function App() {
       const receivedAmountVal = totalCalculatedFee;
       const remainingAmountVal = totalAmountVal - receivedAmountVal;
 
-      // Prepare print receipt view
       setPrintReceiptData({
         receiptNo: currentReceiptNo,
         studentName: matchedSubmissionStudent.name,
@@ -947,18 +991,15 @@ export default function App() {
         remainingTuition: isFullyPaid ? 0 : (Number(tuitionAmount || 0) - cumulativeTuitionPaid)
       });
 
-      // Trigger Print Overlay Trigger
       setShowPrintOverlay(true);
 
-      // Provide success feedback
       setToastMessage({
         type: 'success',
         text: isFullyPaid
           ? `Fee Paid Successfully for ${matchedSubmissionStudent.name}! Receipt no. ${currentReceiptNo} logged.`
-          : `Partial Tuition Fee of ₨ ${Number(receivedTuitionAmount || 0).toLocaleString()} recorded for ${matchedSubmissionStudent.name} (${feeMonth}). Remaining balance: ₨ ${(Number(tuitionAmount || 0) - cumulativeTuitionPaid).toLocaleString()}.`
+          : `Partial Tuition Fee of PKR ${Number(receivedTuitionAmount || 0).toLocaleString()} recorded for ${matchedSubmissionStudent.name} (${feeMonth}). Remaining balance: PKR ${(Number(tuitionAmount || 0) - cumulativeTuitionPaid).toLocaleString()}.`
       });
 
-      // Reset Form Submission items
       setFeeStudentId('');
       setRemarks('');
       setTuitionChecked(true);
@@ -970,13 +1011,12 @@ export default function App() {
       setExamAmount(500);
       setBookletChecked(false);
       setBookletAmount(600);
-      setFeeMonth(getCurrentMonthName()); // reset dynamically to current month
+      setFeeMonth(getCurrentMonthName());
       setReceiptPreview(null);
     } finally {
       setIsSubmittingFee(false);
     }
   };
-
   // Preview Receipt logic
   const handlePreviewReceiptClick = () => {
     if (!matchedSubmissionStudent) {
@@ -1042,8 +1082,10 @@ export default function App() {
   };
 
   const totalFeesCollected = useMemo(() => {
-    return payments.reduce((sum, p) => sum + p.totalPaid, 0);
-  }, [payments]);
+    return payments
+      .filter(p => p.academicYear === currentYearVal)
+      .reduce((sum, p) => sum + p.totalPaid, 0);
+  }, [payments, currentYearVal]);
 
   const totalFeesPending = useMemo(() => {
     return unpaidStudentsForCurrentMonth.reduce((sum, s) => sum + getExpectedFeeForStudent(s), 0);
@@ -1062,7 +1104,7 @@ export default function App() {
 
   const recentSubmissionsList = useMemo(() => {
     return payments
-      .filter(payment => payment.paymentDate === currentDashboardDate)
+      .filter(payment => payment.paymentDate === currentDashboardDate && payment.academicYear === currentYearVal)
       .slice()
       .sort((a, b) => new Date(b.paymentDate).getTime() - new Date(a.paymentDate).getTime())
       .map(p => {
@@ -1074,13 +1116,13 @@ export default function App() {
           section: student ? student.section : 'N/A'
         };
       });
-  }, [payments, students, currentDashboardDate]);
+  }, [payments, students, currentDashboardDate, currentYearVal]);
 
   const todayPaymentsTotal = useMemo(() => {
     return payments
-      .filter(payment => payment.paymentDate === currentDashboardDate)
+      .filter(payment => payment.paymentDate === currentDashboardDate && payment.academicYear === currentYearVal)
       .reduce((sum, payment) => sum + payment.totalPaid, 0);
-  }, [payments, currentDashboardDate]);
+  }, [payments, currentDashboardDate, currentYearVal]);
 
   if (!currentUser) {
     return (
@@ -1357,7 +1399,7 @@ export default function App() {
           <div className="text-[11px] text-white/60 space-y-1.5 font-medium">
             <div className="flex justify-between border-b border-white/5 pb-1">
               <span>ACADEMIC YEAR:</span>
-              <span className="text-white font-semibold">2026</span>
+              <span className="text-white font-semibold">{visibleAcademicYear}</span>
             </div>
             <div className="flex justify-between border-b border-white/5 pb-1">
               <span>TOTAL STUDENTS:</span>
@@ -1365,7 +1407,7 @@ export default function App() {
             </div>
             <div className="flex justify-between text-[10px]">
               <span>PAYMENTS LOGGED:</span>
-              <span className="text-white font-semibold">{payments.length}</span>
+              <span className="text-white font-semibold">{paymentsForVisibleAcademicYear.length}</span>
             </div>
           </div>
         </div>
@@ -1396,6 +1438,15 @@ export default function App() {
               <span className="text-slate-400 font-semibold uppercase tracking-wider block text-[9px]">Current Standard Date</span>
               <span className="font-semibold text-slate-700 text-xs">{getTodayDisplayString()}</span>
             </div>
+            <button
+              type="button"
+              onClick={handleToggleFullscreen}
+              title={isFullscreen ? 'Exit Full Screen' : 'Enter Full Screen'}
+              aria-label={isFullscreen ? 'Exit full screen' : 'Enter full screen'}
+              className="w-10 h-10 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-500 hover:text-[#1B2D5B] hover:border-slate-300 hover:bg-white transition-colors cursor-pointer shrink-0"
+            >
+              {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            </button>
           </div>
         </header>
 
@@ -1545,9 +1596,23 @@ export default function App() {
 
                   {/* 12 Months Fee Payment Calendar Board */}
                   <div className="bg-white border border-slate-100 shadow-sm rounded-xl p-6 space-y-4">
-                    <div>
-                      <h4 className="text-[#1B2D5B] font-bold text-base">Annual Fee Schedule Calendar (2026)</h4>
-                      <p className="text-xs text-slate-400 mt-0.5">Twelve-month overview grid for tracking fee records.</p>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div>
+                        <h4 className="text-[#1B2D5B] font-bold text-base">Annual Fee Schedule Calendar ({detailAcademicYear})</h4>
+                        <p className="text-xs text-slate-400 mt-0.5">Twelve-month overview grid for tracking fee records.</p>
+                      </div>
+                      <select
+                        value={detailAcademicYear}
+                        onChange={(e) => setDetailAcademicYear(Number(e.target.value))}
+                        className="w-full sm:w-44 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 focus:border-[#1B2D5B] focus:ring-1 focus:ring-[#1B2D5B] focus:outline-none"
+                        aria-label="Student profile academic year"
+                      >
+                        {academicYearOptions.map(year => (
+                          <option key={year} value={year}>
+                            {year === currentYearVal ? `${year} (Active Year)` : year}
+                          </option>
+                        ))}
+                      </select>
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
@@ -1564,7 +1629,7 @@ export default function App() {
                           admissionMonthIndex = admDate.getMonth();
                           admissionYear = admDate.getFullYear();
                         }
-                        const calendarYear = 2026;
+                        const calendarYear = detailAcademicYear;
                         const isBeforeAdmission = admissionYear > 0 && (
                           calendarYear < admissionYear || 
                           (calendarYear === admissionYear && monthIndex < admissionMonthIndex)
@@ -1595,7 +1660,7 @@ export default function App() {
                                   </div>
                                   {feeDetail?.paymentDate && (
                                     <div className="text-[10px] font-mono text-emerald-700 font-semibold">
-                                      {feeDetail.paymentDate}
+                                      {formatDateDDMMYYYY(feeDetail.paymentDate)}
                                     </div>
                                   )}
                                 </div>
@@ -1766,7 +1831,7 @@ export default function App() {
                 <div className="lg:col-span-8 bg-white border border-slate-100 rounded-xl p-6 shadow-xs flex flex-col justify-between">
                   <div>
                     <h3 className="text-sm font-bold text-[#1B2D5B] uppercase tracking-wider">Historical Monthly Incomes</h3>
-                    <p className="text-[11px] text-slate-400 mt-0.5 font-medium font-medium">Fees collected monthly for academic year 2026</p>
+                    <p className="text-[11px] text-slate-400 mt-0.5 font-medium font-medium">Fees collected monthly for academic year {currentYearVal}</p>
                   </div>
 
                   {/* SVG Bar Chart graphic */}
@@ -1909,7 +1974,7 @@ export default function App() {
                             </td>
                             <td className="px-6 py-4">
                               <span className="px-2 py-0.5 bg-blue-50 text-[#1B2D5B] font-mono rounded font-bold uppercase tracking-wider text-[10px]">
-                                {item.month} 2026
+                                {item.month} {item.academicYear}
                               </span>
                             </td>
                             <td className="px-6 py-4">
@@ -2140,27 +2205,22 @@ export default function App() {
                               value={feeYear}
                               onChange={(e) => {
                                 setFeeYear(Number(e.target.value));
+                                setFeeMonth(getCurrentMonthName());
                                 setReceiptPreview(null);
+                                setReceivedTuitionAmount(3500);
+                                setTuitionAmount(3500);
                               }}
                               className="w-full px-4 py-2.5 rounded-lg border border-slate-200 focus:border-[#1B2D5B] focus:ring-1 focus:ring-[#1B2D5B] focus:outline-none bg-slate-50 text-sm font-semibold text-slate-700 shadow-sm"
                             >
-                              {(() => {
-                                const currentYear = new Date().getFullYear();
-                                const years = [];
-                                // Last year, current year, and 5 upcoming years
-                                for (let y = currentYear - 1; y <= currentYear + 5; y++) {
-                                  years.push(y);
-                                }
-                                return years.map(y => (
-                                  <option key={y} value={y}>
-                                    {y === currentYear - 1
-                                      ? `${y} (Previous Year)`
-                                      : y === currentYear
-                                        ? `${y} (Active Year)`
-                                        : `${y} (Upcoming Year)`}
-                                  </option>
-                                ));
-                              })()}
+                              {academicYearOptions.map(year => (
+                                <option key={year} value={year}>
+                                  {year === currentYearVal - 1
+                                    ? `${year} (Previous Year)`
+                                    : year === currentYearVal
+                                      ? `${year} (Active Year)`
+                                      : `${year} (Upcoming Year)`}
+                                </option>
+                              ))}
                             </select>
                           </div>
 
@@ -2278,15 +2338,16 @@ export default function App() {
                                   {/* Remaining Badge — accounts for any previously paid partial amount */}
                                   {(() => {
                                     const alreadyPaid = partialPaymentInfo?.tuitionPaid ?? 0;
-                                    const effectiveRemaining = Number(tuitionAmount || 0) - (alreadyPaid + Number(receivedTuitionAmount || 0));
-                                    if (Number(receivedTuitionAmount || 0) > 0 && effectiveRemaining > 0) {
+                                    const currentReceivedTuition = Number(receivedTuitionAmount || 0);
+                                    const effectiveRemaining = Number(tuitionAmount || 0) - (alreadyPaid + currentReceivedTuition);
+                                    if (currentReceivedTuition > 0 && effectiveRemaining > 0) {
                                       return (
                                         <div className="flex flex-col items-end">
                                           <span className="text-[10px] text-amber-700 font-semibold uppercase tracking-wide">Remaining</span>
                                           <span className="font-mono font-bold text-amber-800 text-xs">₨ {effectiveRemaining.toLocaleString()}</span>
                                         </div>
                                       );
-                                    } else if (Number(receivedTuitionAmount || 0) > 0 && effectiveRemaining <= 0) {
+                                    } else if (currentReceivedTuition > 0 && effectiveRemaining <= 0) {
                                       return (
                                         <div className="flex flex-col items-end">
                                           <span className="text-[10px] text-emerald-700 font-semibold uppercase tracking-wide">Full Amount</span>
@@ -3135,7 +3196,7 @@ export default function App() {
                   </div>
 
                   <div className="border-t border-b border-dashed border-slate-200 py-3">
-                    <div className="text-[10px] font-bold text-slate-600 uppercase tracking-wider block mb-2">History Records (2026)</div>
+                    <div className="text-[10px] font-bold text-slate-600 uppercase tracking-wider block mb-2">History Records ({printReceiptData.academicYear ?? visibleAcademicYear})</div>
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-[11px]">
                         <thead>
@@ -3150,7 +3211,7 @@ export default function App() {
                           {printReceiptData.payments.map((log: any) => (
                             <tr key={log.receiptNo}>
                               <td className="py-1.5 font-mono text-[#1B2D5B] font-semibold">{log.receiptNo}</td>
-                              <td className="py-1.5 font-semibold text-slate-800">{log.month} 2026</td>
+                              <td className="py-1.5 font-semibold text-slate-800">{log.month} {log.academicYear ?? printReceiptData.academicYear ?? visibleAcademicYear}</td>
                               <td className="py-1.5 text-slate-500 font-mono">{log.paymentDate}</td>
                               <td className="py-1.5 text-right font-semibold font-mono text-slate-800">₨ {log.totalPaid.toLocaleString()}</td>
                             </tr>
@@ -3377,3 +3438,5 @@ export default function App() {
     </div>
   );
 }
+
+
