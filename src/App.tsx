@@ -1389,7 +1389,7 @@ export default function App() {
             </div>
             <div>
               <h1 className="font-bold text-sm tracking-tight leading-none text-white">National School System</h1>
-              <p className="text-[9px] text-white/50 tracking-wider uppercase mt-1">Fee System Accounts</p>
+              <p className="text-[9px] text-white/50 tracking-wider uppercase mt-1">central management system</p>
             </div>
           </div>
 
@@ -2151,7 +2151,15 @@ export default function App() {
               className="max-w-4xl mx-auto space-y-6"
             >
               <div className="bg-white border border-slate-100 shadow-sm rounded-xl overflow-hidden">
-                <form onSubmit={handleFeeSubmissionSubmit} className="p-8 space-y-8">
+                <form
+                  onSubmit={handleFeeSubmissionSubmit}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                    }
+                  }}
+                  className="p-8 space-y-8"
+                >
 
                   {/* Header containing receipt generation info */}
                   <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center pb-6 border-b border-slate-100 gap-4">
@@ -2704,7 +2712,6 @@ export default function App() {
                     {/* School Info Receipt Title */}
                     <div className="text-center pb-4 border-b border-slate-100">
                       <h3 className="font-semibold text-slate-800 uppercase text-base tracking-wide">National School System</h3>
-                      <p className="text-[10px] text-slate-400 mt-1 uppercase">Helpline: 051-123456</p>
                       <p className="text-xs font-bold text-[#1B2D5B] mt-2 uppercase tracking-wide">FEE CHALLAN / RECEIPT VOUCHER</p>
                     </div>
 
@@ -3310,7 +3317,6 @@ export default function App() {
               {/* Title Section */}
               <div className="text-center pb-3.5 border-b border-dashed border-slate-200">
                 <h4 className="font-mono font-bold text-[#1B2D5B] uppercase text-sm tracking-tight leading-none">National School System</h4>
-                <p className="text-[9px] font-bold text-slate-400 uppercase mt-1 leading-none">Helpline: 051-123456</p>
                 <p className="text-[10px] font-bold text-slate-650 mt-2 tracking-wider font-mono">
                   {printReceiptData.historyOnly ? "ACADEMIC FEE HISTORY BILL" : "OFFICIAL TRANSACTION RECEIPT"}
                 </p>
@@ -3787,34 +3793,46 @@ export default function App() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 text-slate-700 text-[11px]">
-              {filteredStudents.map(student => {
-                const status = getStudentMonthStatus(student, currentMonthName, currentYearVal);
-                return (
-                  <tr key={student.id} className="border-b border-slate-250 border-slate-200">
-                    <td className="px-4 py-2 border-r border-slate-300 font-mono font-semibold">
-                      {student.id}
-                    </td>
-                    <td className="px-4 py-2 border-r border-slate-300 font-bold text-slate-850 text-slate-800">
-                      {student.name}
-                    </td>
-                    <td className="px-4 py-2 border-r border-slate-300 font-semibold text-slate-650">
-                      {student.classGrade} ({student.section})
-                    </td>
-                    <td className="px-4 py-2 border-r border-slate-300 font-mono text-slate-600">
-                      {student.parentMobile}
-                    </td>
-                    <td className="px-4 py-2">
-                      <span className={`font-bold uppercase ${
-                        status === 'PAID' ? 'text-emerald-700' :
-                        status === 'PARTIAL' ? 'text-amber-700' :
-                        status === 'INACTIVE' ? 'text-slate-400' : 'text-rose-700'
-                      }`}>
-                        {status}
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
+              {(() => {
+                const studentsToPrint = selectedClassFilter === 'All'
+                  ? [...filteredStudents].sort((a, b) => {
+                      const idxA = classGrades.indexOf(a.classGrade);
+                      const idxB = classGrades.indexOf(b.classGrade);
+                      if (idxA !== idxB) return idxA - idxB;
+                      if (a.section !== b.section) return a.section.localeCompare(b.section);
+                      return a.name.localeCompare(b.name);
+                    })
+                  : filteredStudents;
+
+                return studentsToPrint.map(student => {
+                  const status = getStudentMonthStatus(student, currentMonthName, currentYearVal);
+                  return (
+                    <tr key={student.id} className="border-b border-slate-250 border-slate-200">
+                      <td className="px-4 py-2 border-r border-slate-300 font-mono font-semibold">
+                        {student.id}
+                      </td>
+                      <td className="px-4 py-2 border-r border-slate-300 font-bold text-slate-850 text-slate-800">
+                        {student.name}
+                      </td>
+                      <td className="px-4 py-2 border-r border-slate-300 font-semibold text-slate-650">
+                        {student.classGrade} ({student.section})
+                      </td>
+                      <td className="px-4 py-2 border-r border-slate-300 font-mono text-slate-600">
+                        {student.parentMobile}
+                      </td>
+                      <td className="px-4 py-2">
+                        <span className={`font-bold uppercase ${
+                          status === 'PAID' ? 'text-emerald-700' :
+                          status === 'PARTIAL' ? 'text-amber-700' :
+                          status === 'INACTIVE' ? 'text-slate-400' : 'text-rose-700'
+                        }`}>
+                          {status}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                });
+              })()}
             </tbody>
           </table>
 
