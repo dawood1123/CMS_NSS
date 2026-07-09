@@ -71,6 +71,14 @@ const getTodayDisplayString = () => {
   return new Date().toLocaleDateString('en-US', options);
 };
 
+const formatPhoneNumber = (value: string) => {
+  const digitsOnly = value.replace(/\D/g, '');
+  if (digitsOnly.length > 0 && digitsOnly[0] !== '0') {
+    return '';
+  }
+  return digitsOnly.slice(0, 11);
+};
+
 const getCurrentMonthName = () => {
   const d = new Date();
   const monthNames = [
@@ -699,6 +707,14 @@ export default function App() {
     }
     if (!admParentMobile.trim()) {
       setAdmFormError("Parent Mobile Number is required.");
+      return;
+    }
+    if (admParentMobile.length !== 11) {
+      setAdmFormError("Parent Mobile Number must be exactly 11 digits starting with 0.");
+      return;
+    }
+    if (admStudentMobile && admStudentMobile.length !== 11) {
+      setAdmFormError("Student Mobile Number must be exactly 11 digits starting with 0 if provided.");
       return;
     }
     if (!admAddress.trim()) {
@@ -2984,7 +3000,7 @@ export default function App() {
                             id="parent-guardian-mobile"
                             type="text"
                             value={admParentMobile}
-                            onChange={(e) => setAdmParentMobile(e.target.value)}
+                            onChange={(e) => setAdmParentMobile(formatPhoneNumber(e.target.value))}
                             placeholder="e.g. 03001234567"
                             className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all font-mono"
                             required
@@ -3013,7 +3029,7 @@ export default function App() {
                             id="student-personal-mobile"
                             type="text"
                             value={admStudentMobile}
-                            onChange={(e) => setAdmStudentMobile(e.target.value)}
+                            onChange={(e) => setAdmStudentMobile(formatPhoneNumber(e.target.value))}
                             placeholder="e.g. 03451122334 (Optional)"
                             className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all font-mono"
                           />
