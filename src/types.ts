@@ -11,6 +11,7 @@ export interface FeePayment {
   tuitionFee: number;
   transportFee: number;
   examFee: number;
+  bookletFee?: number;
   totalPaid: number;
   paymentMethod: 'Cash' | 'Bank Transfer' | 'Cheque' | 'Online';
   paymentDate: string;
@@ -46,7 +47,9 @@ export interface Student {
       tuitionTotal?: number;         // full tuition fee expected for the month
       tuitionPaid?: number;          // tuition amount received so far
       tuitionRemaining?: number;     // tuitionTotal - tuitionPaid (outstanding balance)
+      transportPaid?: number;        // admission/promotion fee paid for the month
+      examPaid?: number;             // exam fee paid for the month
+      bookletPaid?: number;          // booklet/material fee paid for the month
     };
   };
 }
-

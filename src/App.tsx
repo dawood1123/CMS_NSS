@@ -469,6 +469,9 @@ export default function App() {
       const monthlyTuitionPayments = studentPaymentsForYear.filter(pm => pm.month === month);
       const totalTuitionPaid = monthlyTuitionPayments.reduce((sum, pm) => sum + pm.tuitionFee, 0);
       const totalPaidOverall = monthlyTuitionPayments.reduce((sum, pm) => sum + pm.totalPaid, 0);
+      const totalTransportPaid = monthlyTuitionPayments.reduce((sum, pm) => sum + pm.transportFee, 0);
+      const totalExamPaid = monthlyTuitionPayments.reduce((sum, pm) => sum + pm.examFee, 0);
+      const totalBookletPaid = monthlyTuitionPayments.reduce((sum, pm) => sum + (pm.bookletFee ?? 0), 0);
       
       const standardTuition = 3500; // standard base tuition
       
@@ -480,6 +483,9 @@ export default function App() {
           tuitionTotal: standardTuition,
           tuitionPaid: standardTuition,
           tuitionRemaining: 0,
+          transportPaid: totalTransportPaid,
+          examPaid: totalExamPaid,
+          bookletPaid: totalBookletPaid,
           receiptNo: p.receiptNo,
           paymentDate: p.paymentDate,
           paymentMethod: p.paymentMethod
@@ -492,6 +498,9 @@ export default function App() {
           tuitionTotal: standardTuition,
           tuitionPaid: totalTuitionPaid,
           tuitionRemaining: standardTuition - totalTuitionPaid,
+          transportPaid: totalTransportPaid,
+          examPaid: totalExamPaid,
+          bookletPaid: totalBookletPaid,
           receiptNo: p.receiptNo,
           paymentDate: p.paymentDate,
           paymentMethod: p.paymentMethod
@@ -672,6 +681,9 @@ export default function App() {
       const monthlyTuitionPayments = studentPaymentsForYear.filter(pm => pm.month === month);
       const totalTuitionPaid = monthlyTuitionPayments.reduce((sum, pm) => sum + pm.tuitionFee, 0);
       const totalPaidOverall = monthlyTuitionPayments.reduce((sum, pm) => sum + pm.totalPaid, 0);
+      const totalTransportPaid = monthlyTuitionPayments.reduce((sum, pm) => sum + pm.transportFee, 0);
+      const totalExamPaid = monthlyTuitionPayments.reduce((sum, pm) => sum + pm.examFee, 0);
+      const totalBookletPaid = monthlyTuitionPayments.reduce((sum, pm) => sum + (pm.bookletFee ?? 0), 0);
       const standardTuition = 3500;
       
       if (totalTuitionPaid >= standardTuition) {
@@ -682,6 +694,9 @@ export default function App() {
           tuitionTotal: standardTuition,
           tuitionPaid: standardTuition,
           tuitionRemaining: 0,
+          transportPaid: totalTransportPaid,
+          examPaid: totalExamPaid,
+          bookletPaid: totalBookletPaid,
           receiptNo: p.receiptNo,
           paymentDate: p.paymentDate,
           paymentMethod: p.paymentMethod
@@ -694,6 +709,9 @@ export default function App() {
           tuitionTotal: standardTuition,
           tuitionPaid: totalTuitionPaid,
           tuitionRemaining: standardTuition - totalTuitionPaid,
+          transportPaid: totalTransportPaid,
+          examPaid: totalExamPaid,
+          bookletPaid: totalBookletPaid,
           receiptNo: p.receiptNo,
           paymentDate: p.paymentDate,
           paymentMethod: p.paymentMethod
@@ -965,20 +983,30 @@ export default function App() {
     setIsSubmittingFee(true);
 
     try {
-      const isPartialTuition = tuitionChecked && (Number(receivedTuitionAmount || 0) < Number(tuitionAmount || 0));
+      const currentTuitionPaid = tuitionChecked ? Number(receivedTuitionAmount || 0) : 0;
+      const currentTransportPaid = transportChecked ? Number(transportAmount || 0) : 0;
+      const currentExamPaid = examChecked ? Number(examAmount || 0) : 0;
+      const currentBookletPaid = bookletChecked ? Number(bookletAmount || 0) : 0;
+      const tuitionTotal = Number(tuitionAmount || 0);
       const previousTuitionPaid = partialPaymentInfo?.tuitionPaid ?? 0;
-      const cumulativeTuitionPaid = previousTuitionPaid + (tuitionChecked ? Number(receivedTuitionAmount || 0) : 0);
-      const isTuitionNowFullyPaid = tuitionChecked && cumulativeTuitionPaid >= Number(tuitionAmount || 0);
-      const isFullyPaid = !isPartialTuition || isTuitionNowFullyPaid;
+      const previousTransportPaid = existingMonthRecord?.transportPaid ?? 0;
+      const previousExamPaid = existingMonthRecord?.examPaid ?? 0;
+      const previousBookletPaid = existingMonthRecord?.bookletPaid ?? 0;
+      const cumulativeTuitionPaid = previousTuitionPaid + currentTuitionPaid;
+      const cumulativeTransportPaid = previousTransportPaid + currentTransportPaid;
+      const cumulativeExamPaid = previousExamPaid + currentExamPaid;
+      const cumulativeBookletPaid = previousBookletPaid + currentBookletPaid;
+      const isFullyPaid = tuitionTotal > 0 && cumulativeTuitionPaid >= tuitionTotal;
 
       const newFeePayment: FeePayment = {
         receiptNo: currentReceiptNo,
         studentId: matchedSubmissionStudent.id,
         academicYear: feeYear,
         month: feeMonth,
-        tuitionFee: tuitionChecked ? Number(receivedTuitionAmount || 0) : 0,
-        transportFee: transportChecked ? Number(transportAmount || 0) : 0,
-        examFee: examChecked ? Number(examAmount || 0) : 0,
+        tuitionFee: currentTuitionPaid,
+        transportFee: currentTransportPaid,
+        examFee: currentExamPaid,
+        bookletFee: currentBookletPaid,
         totalPaid: totalCalculatedFee,
         paymentMethod: paymentMethod,
         paymentDate: paymentDate,
@@ -990,9 +1018,12 @@ export default function App() {
           paid: true,
           partiallyPaid: false,
           amountPaid: totalCalculatedFee + (partialPaymentInfo ? (existingMonthRecord?.amountPaid ?? 0) : 0),
-          tuitionTotal: Number(tuitionAmount || 0),
-          tuitionPaid: Number(tuitionAmount || 0),
+          tuitionTotal: tuitionTotal,
+          tuitionPaid: tuitionTotal,
           tuitionRemaining: 0,
+          transportPaid: cumulativeTransportPaid,
+          examPaid: cumulativeExamPaid,
+          bookletPaid: cumulativeBookletPaid,
           receiptNo: currentReceiptNo,
           paymentDate: paymentDate,
           paymentMethod: paymentMethod
@@ -1001,9 +1032,12 @@ export default function App() {
           paid: false,
           partiallyPaid: true,
           amountPaid: totalCalculatedFee + (existingMonthRecord?.amountPaid ?? 0),
-          tuitionTotal: Number(tuitionAmount || 0),
+          tuitionTotal: tuitionTotal,
           tuitionPaid: cumulativeTuitionPaid,
-          tuitionRemaining: Number(tuitionAmount || 0) - cumulativeTuitionPaid,
+          tuitionRemaining: tuitionTotal - cumulativeTuitionPaid,
+          transportPaid: cumulativeTransportPaid,
+          examPaid: cumulativeExamPaid,
+          bookletPaid: cumulativeBookletPaid,
           receiptNo: currentReceiptNo,
           paymentDate: paymentDate,
           paymentMethod: paymentMethod
@@ -1770,9 +1804,9 @@ export default function App() {
                           <div
                             key={month}
                             className={`p-3.5 rounded-xl border flex flex-col justify-between text-left transition-all ${isPaid
-                              ? 'bg-emerald-50/50 border-emerald-100 text-emerald-800 shadow-sm h-28'
+                              ? 'bg-emerald-50/50 border-emerald-100 text-emerald-800 shadow-sm min-h-40'
                               : isPartial
-                                ? 'bg-amber-50/60 border-amber-200 text-amber-800 shadow-sm h-28'
+                                ? 'bg-amber-50/60 border-amber-200 text-amber-800 shadow-sm min-h-40'
                                 : isBeforeAdmission
                                   ? 'bg-slate-50 border-slate-100 text-slate-300 h-24 opacity-60'
                                   : 'bg-slate-50 border-slate-100 text-slate-500 h-24'
@@ -1786,11 +1820,42 @@ export default function App() {
                                   <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full text-[9px] font-semibold tracking-wider uppercase inline-flex items-center gap-0.5">
                                     <Check className="w-2.5 h-2.5" /> PAID
                                   </span>
-                                  <div className="text-xs font-semibold font-mono text-emerald-900 mt-1">
-                                    ₨ {Number(feeDetail?.amountPaid).toLocaleString()}
+                                  <div className="mt-1 space-y-1">
+                                    <div>
+                                      <div className="text-[9px] font-bold uppercase tracking-wider text-emerald-600">Total Paid</div>
+                                      <div className="text-xs font-semibold font-mono text-emerald-900">
+                                        ₨ {Number(feeDetail?.amountPaid).toLocaleString()}
+                                      </div>
+                                    </div>
+                                    <div className="space-y-0.5 text-[9px] font-semibold text-emerald-800/85 leading-tight">
+                                      {Number(feeDetail?.tuitionPaid ?? 0) > 0 && (
+                                        <div className="flex justify-between gap-2">
+                                          <span>Tuition</span>
+                                          <span className="font-mono">₨ {Number(feeDetail?.tuitionPaid ?? 0).toLocaleString()}</span>
+                                        </div>
+                                      )}
+                                      {Number(feeDetail?.transportPaid ?? 0) > 0 && (
+                                        <div className="flex justify-between gap-2">
+                                          <span>Adm/Prom</span>
+                                          <span className="font-mono">₨ {Number(feeDetail?.transportPaid ?? 0).toLocaleString()}</span>
+                                        </div>
+                                      )}
+                                      {Number(feeDetail?.examPaid ?? 0) > 0 && (
+                                        <div className="flex justify-between gap-2">
+                                          <span>Exam</span>
+                                          <span className="font-mono">₨ {Number(feeDetail?.examPaid ?? 0).toLocaleString()}</span>
+                                        </div>
+                                      )}
+                                      {Number(feeDetail?.bookletPaid ?? 0) > 0 && (
+                                        <div className="flex justify-between gap-2">
+                                          <span>Booklet</span>
+                                          <span className="font-mono">₨ {Number(feeDetail?.bookletPaid ?? 0).toLocaleString()}</span>
+                                        </div>
+                                      )}
+                                    </div>
                                   </div>
                                   {feeDetail?.paymentDate && (
-                                    <div className="text-[10px] font-mono text-emerald-700 font-semibold">
+                                    <div className="text-[10px] font-mono text-emerald-700 font-semibold mt-1">
                                       {formatDateDDMMYYYY(feeDetail.paymentDate)}
                                     </div>
                                   )}
@@ -1800,11 +1865,33 @@ export default function App() {
                                   <span className="px-2 py-0.5 bg-amber-200 text-amber-800 rounded-full text-[9px] font-semibold tracking-wider uppercase inline-flex items-center gap-0.5">
                                     <span className="text-[8px] font-bold mr-0.5">½</span> PARTIAL
                                   </span>
-                                  <div className="text-[10px] font-mono text-amber-900 mt-0.5 font-semibold">
-                                    Paid: ₨ {Number(feeDetail?.tuitionPaid ?? 0).toLocaleString()}
-                                  </div>
-                                  <div className="text-[10px] font-mono text-amber-700 font-semibold">
-                                    Due: ₨ {Number(feeDetail?.tuitionRemaining ?? 0).toLocaleString()}
+                                  <div className="mt-1 space-y-0.5 text-[9px] font-semibold text-amber-900 leading-tight">
+                                    <div className="flex justify-between gap-2">
+                                      <span>Tuition Paid</span>
+                                      <span className="font-mono">₨ {Number(feeDetail?.tuitionPaid ?? 0).toLocaleString()}</span>
+                                    </div>
+                                    {Number(feeDetail?.transportPaid ?? 0) > 0 && (
+                                      <div className="flex justify-between gap-2">
+                                        <span>Adm/Prom</span>
+                                        <span className="font-mono">₨ {Number(feeDetail?.transportPaid ?? 0).toLocaleString()}</span>
+                                      </div>
+                                    )}
+                                    {Number(feeDetail?.examPaid ?? 0) > 0 && (
+                                      <div className="flex justify-between gap-2">
+                                        <span>Exam</span>
+                                        <span className="font-mono">₨ {Number(feeDetail?.examPaid ?? 0).toLocaleString()}</span>
+                                      </div>
+                                    )}
+                                    {Number(feeDetail?.bookletPaid ?? 0) > 0 && (
+                                      <div className="flex justify-between gap-2">
+                                        <span>Booklet</span>
+                                        <span className="font-mono">₨ {Number(feeDetail?.bookletPaid ?? 0).toLocaleString()}</span>
+                                      </div>
+                                    )}
+                                    <div className="flex justify-between gap-2 text-amber-700">
+                                      <span>Tuition Due</span>
+                                      <span className="font-mono">₨ {Number(feeDetail?.tuitionRemaining ?? 0).toLocaleString()}</span>
+                                    </div>
                                   </div>
                                 </div>
                               ) : isBeforeAdmission ? (
@@ -3845,5 +3932,4 @@ export default function App() {
     </div>
   );
 }
-
 
