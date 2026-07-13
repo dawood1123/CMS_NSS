@@ -1103,7 +1103,8 @@ export default function App() {
         (examChecked ? Number(examAmount || 0) : 0) +
         (bookletChecked ? Number(bookletAmount || 0) : 0);
       const receivedAmountVal = totalCalculatedFee;
-      const remainingAmountVal = totalAmountVal - receivedAmountVal;
+      const alreadyPaidTuition = tuitionChecked ? previousTuitionPaid : 0;
+      const remainingAmountVal = Math.max(0, totalAmountVal - (alreadyPaidTuition + receivedAmountVal));
 
       setPrintReceiptData({
         receiptNo: currentReceiptNo,
@@ -1172,7 +1173,9 @@ export default function App() {
       (examChecked ? Number(examAmount || 0) : 0) +
       (bookletChecked ? Number(bookletAmount || 0) : 0);
     const receivedAmountVal = totalCalculatedFee;
-    const remainingAmountVal = totalAmountVal - receivedAmountVal;
+    const previousTuitionPaid = partialPaymentInfo?.tuitionPaid ?? 0;
+    const alreadyPaidTuition = tuitionChecked ? previousTuitionPaid : 0;
+    const remainingAmountVal = Math.max(0, totalAmountVal - (alreadyPaidTuition + receivedAmountVal));
 
     setReceiptPreview({
       receiptNo: currentReceiptNo,
