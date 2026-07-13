@@ -121,6 +121,33 @@ const buildStudentId = (admissionYear: number, sequence: number) => {
 };
 const LEGACY_PAID_MONTHS_YEAR = 2026;
 
+const getNextClass = (currentClass: string): string | null => {
+  switch (currentClass) {
+    case 'New Nursery':
+      return 'Prep Yellow';
+    case 'Red Nursery':
+      return 'Prep Pink';
+    case 'Prep Yellow':
+    case 'Prep Pink':
+      return 'Grade 1';
+    case 'Grade 1':
+      return 'Grade 2';
+    case 'Grade 2':
+      return 'Grade 3';
+    case 'Grade 3':
+      return 'Grade 4';
+    case 'Grade 4':
+      return 'Grade 5';
+    case 'Grade 5':
+      return 'Grade 6';
+    case 'Grade 6':
+      return 'Grade 7';
+    case 'Grade 7':
+      return 'Grade 8';
+    default:
+      return null;
+  }
+};
 
 export default function App() {
   // --- AUTHENTICATION STATE ---
@@ -390,6 +417,81 @@ export default function App() {
     } catch (error: any) {
       console.error("Error bulk deleting students:", error);
       alert("Error deleting students: " + error.message);
+    } finally {
+      setIsSubmittingFee(false);
+    }
+  };
+
+  const handleBulkPromoteStudents = async () => {
+    if (selectedStudentIds.length === 0) return;
+
+    // Find all students to be promoted
+    const studentsToPromote = students.filter(s => selectedStudentIds.includes(s.id));
+
+    // Check if any selected student is eligible for promotion
+    const canPromoteAny = studentsToPromote.some(s => getNextClass(s.classGrade) !== null);
+    if (!canPromoteAny) {
+      alert("Selected student(s) are already in the highest grade (Grade 8) and cannot be promoted further.");
+      return;
+    }
+
+    const confirmPromote = window.confirm(
+      `Are you sure you want to promote the ${selectedStudentIds.length} selected student(s) to their next respective classes?`
+    );
+    if (!confirmPromote) return;
+
+    try {
+      setLoaderTitle('Promoting Students');
+      setLoaderSubtitle(`Promoting ${selectedStudentIds.length} selected student(s) to the next class grade in the database...`);
+      setIsSubmittingFee(true);
+
+      if (isFirebaseConfigured && db) {
+        const batch = writeBatch(db);
+        let promotedCount = 0;
+
+        studentsToPromote.forEach(student => {
+          const nextClass = getNextClass(student.classGrade);
+          if (nextClass) {
+            const docRef = doc(db, 'students', student.id);
+            batch.update(docRef, { classGrade: nextClass });
+            promotedCount++;
+          }
+        });
+
+        if (promotedCount > 0) {
+          await batch.commit();
+        }
+
+        setToastMessage({
+          type: 'success',
+          text: `Successfully promoted ${promotedCount} student(s) to the next class.`
+        });
+      } else {
+        // Local state fallback
+        let promotedCount = 0;
+        setStudents(prev =>
+          prev.map(student => {
+            if (selectedStudentIds.includes(student.id)) {
+              const nextClass = getNextClass(student.classGrade);
+              if (nextClass) {
+                promotedCount++;
+                return { ...student, classGrade: nextClass };
+              }
+            }
+            return student;
+          })
+        );
+
+        setToastMessage({
+          type: 'success',
+          text: `Successfully promoted ${promotedCount} student(s) to the next class (Local Mode).`
+        });
+      }
+
+      setSelectedStudentIds([]);
+    } catch (error: any) {
+      console.error("Error promoting students:", error);
+      alert("Error promoting students: " + error.message);
     } finally {
       setIsSubmittingFee(false);
     }
@@ -2973,6 +3075,7 @@ export default function App() {
                     </button>
                     <button
                       id="bulk-promote-btn"
+                      onClick={handleBulkPromoteStudents}
                       disabled={selectedStudentIds.length === 0}
                       className={`px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 shadow-sm ${
                         selectedStudentIds.length > 0
