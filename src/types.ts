@@ -53,3 +53,20 @@ export interface Student {
     };
   };
 }
+
+export interface Staff {
+  id: string;
+  name: string;
+  fatherName: string;
+  dateOfBirth: string;
+  gender: 'Male' | 'Female' | 'Other';
+  designation: string;
+  department: string;
+  mobile: string;
+  emergencyName: string;
+  emergencyMobile: string;
+  email?: string;
+  address: string;
+  joiningDate: string;
+  photoUrl?: string;
+}
