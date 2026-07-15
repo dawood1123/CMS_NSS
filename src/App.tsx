@@ -37,9 +37,10 @@ import {
   Maximize2,
   Minimize2,
   Trash2,
-  ArrowUpCircle
+  ArrowUpCircle,
+  Users
 } from 'lucide-react';
-import { Student, FeePayment } from './types';
+import { Student, FeePayment, Staff } from './types';
 import { ALL_MONTHS, INITIAL_STUDENTS, INITIAL_ALL_PAYMENTS } from './data';
 import { collection, onSnapshot, doc, writeBatch } from 'firebase/firestore';
 import {
@@ -171,7 +172,8 @@ export default function App() {
   // --- APPLICATION STATE ---
   const [students, setStudents] = useState<Student[]>(INITIAL_STUDENTS);
   const [payments, setPayments] = useState<FeePayment[]>(INITIAL_ALL_PAYMENTS);
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'fee_submission' | 'student_list' | 'new_admission'>('dashboard');
+  const [staff, setStaff] = useState<Staff[]>([]);
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'fee_submission' | 'student_list' | 'new_admission' | 'staff_list' | 'add_staff'>('dashboard');
   const [currentDashboardDate, setCurrentDashboardDate] = useState<string>(getTodayDateString());
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -257,6 +259,20 @@ export default function App() {
         handleFirestoreError(error, OperationType.LIST, 'students');
       });
 
+      // Subscribe to staff collection in real-time
+      const unsubscribeStaff = onSnapshot(collection(db, 'staff'), (snapshot) => {
+        const loadedStaff: Staff[] = [];
+        snapshot.forEach((docRef) => {
+          loadedStaff.push(docRef.data() as Staff);
+        });
+
+        if (active) {
+          setStaff(loadedStaff);
+        }
+      }, (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'staff');
+      });
+
       // Subscribe to payments log in real-time
       const unsubscribePayments = onSnapshot(collection(db, 'payments'), (snapshot) => {
         const loadedPayments: FeePayment[] = [];
@@ -274,6 +290,7 @@ export default function App() {
       return () => {
         unsubscribeStudents();
         unsubscribePayments();
+        unsubscribeStaff();
       };
     }
 
@@ -839,6 +856,292 @@ export default function App() {
   const [admAddress, setAdmAddress] = useState<string>('');
   const [admAdmissionDate, setAdmAdmissionDate] = useState<string>(getTodayDateString());
   const [admFormError, setAdmFormError] = useState<string | null>(null);
+
+  // --- STAFF REGISTRY FORM STATE ---
+  const [admStaffFullName, setAdmStaffFullName] = useState<string>('');
+  const [admStaffFatherName, setAdmStaffFatherName] = useState<string>('');
+  const [admStaffDob, setAdmStaffDob] = useState<string>('');
+  const [admStaffGender, setAdmStaffGender] = useState<'Male' | 'Female' | 'Other'>('Male');
+  const staffDesignations = ['Teacher', 'Senior Teacher', 'Principal', 'Vice Principal', 'Admin Staff', 'Coordinator', 'Clerk', 'Support Staff', 'Other'];
+  const staffDepartments = ['Academic', 'Admin', 'Accounts', 'Operations', 'Transport', 'Other'];
+  const [admStaffDesignation, setAdmStaffDesignation] = useState<string>('Teacher');
+  const [admStaffDepartment, setAdmStaffDepartment] = useState<string>('Academic');
+  const [admStaffMobile, setAdmStaffMobile] = useState<string>('');
+  const [admStaffEmergencyName, setAdmStaffEmergencyName] = useState<string>('');
+  const [admStaffEmergencyMobile, setAdmStaffEmergencyMobile] = useState<string>('');
+  const [admStaffEmail, setAdmStaffEmail] = useState<string>('');
+  const [admStaffAddress, setAdmStaffAddress] = useState<string>('');
+  const [admStaffJoiningDate, setAdmStaffJoiningDate] = useState<string>(getTodayDateString());
+  const [admStaffFormError, setAdmStaffFormError] = useState<string | null>(null);
+
+  // --- EDIT STAFF PROFILE STATE ---
+  const [isEditingStaff, setIsEditingStaff] = useState<boolean>(false);
+  const [editStaffId, setEditStaffId] = useState<string>('');
+  const [editStaffFullName, setEditStaffFullName] = useState<string>('');
+  const [editStaffFatherName, setEditStaffFatherName] = useState<string>('');
+  const [editStaffDob, setEditStaffDob] = useState<string>('');
+  const [editStaffGender, setEditStaffGender] = useState<'Male' | 'Female' | 'Other'>('Male');
+  const [editStaffDesignation, setEditStaffDesignation] = useState<string>('Teacher');
+  const [editStaffDepartment, setEditStaffDepartment] = useState<string>('Academic');
+  const [editStaffMobile, setEditStaffMobile] = useState<string>('');
+  const [editStaffEmergencyName, setEditStaffEmergencyName] = useState<string>('');
+  const [editStaffEmergencyMobile, setEditStaffEmergencyMobile] = useState<string>('');
+  const [editStaffEmail, setEditStaffEmail] = useState<string>('');
+  const [editStaffAddress, setEditStaffAddress] = useState<string>('');
+  const [editStaffJoiningDate, setEditStaffJoiningDate] = useState<string>('');
+  const [editStaffFormError, setEditStaffFormError] = useState<string | null>(null);
+
+  const [selectedStaffDetailId, setSelectedStaffDetailId] = useState<string | null>(null);
+  const selectedStaffDetailed = useMemo(() => {
+    return staff.find(s => s.id === selectedStaffDetailId) || null;
+  }, [staff, selectedStaffDetailId]);
+
+  const [staffSearchQuery, setStaffSearchQuery] = useState<string>('');
+  const [selectedDesignationFilter, setSelectedDesignationFilter] = useState<string>('All');
+  const [selectedDepartmentFilter, setSelectedDepartmentFilter] = useState<string>('All');
+
+  const filteredStaff = useMemo(() => {
+    return staff.filter(member => {
+      const matchesSearch = member.name.toLowerCase().includes(staffSearchQuery.toLowerCase()) ||
+        member.id.toLowerCase().includes(staffSearchQuery.toLowerCase());
+      const matchesDesignation = selectedDesignationFilter === 'All' || member.designation === selectedDesignationFilter;
+      const matchesDepartment = selectedDepartmentFilter === 'All' || member.department === selectedDepartmentFilter;
+      return matchesSearch && matchesDesignation && matchesDepartment;
+    });
+  }, [staff, staffSearchQuery, selectedDesignationFilter, selectedDepartmentFilter]);
+
+  const [selectedStaffIds, setSelectedStaffIds] = useState<string[]>([]);
+
+  const handleToggleSelectStaff = (id: string) => {
+    setSelectedStaffIds(prev =>
+      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleToggleSelectAllStaff = () => {
+    const visibleIds = filteredStaff.map(s => s.id);
+    const allSelected = visibleIds.every(id => selectedStaffIds.includes(id));
+    if (allSelected) {
+      setSelectedStaffIds(prev => prev.filter(id => !visibleIds.includes(id)));
+    } else {
+      setSelectedStaffIds(prev => {
+        const toAdd = visibleIds.filter(id => !prev.includes(id));
+        return [...prev, ...toAdd];
+      });
+    }
+  };
+
+  const getNextStaffId = (existingStaff: Staff[]) => {
+    const highestSeq = existingStaff.reduce((highest, item) => {
+      const match = item.id.match(/^TC-(\d{4})$/i);
+      if (match) {
+        const seq = parseInt(match[1], 10);
+        return Math.max(highest, seq);
+      }
+      return highest;
+    }, 0);
+    const nextSeq = highestSeq + 1;
+    return `TC-${String(nextSeq).padStart(4, '0')}`;
+  };
+
+  const clearStaffForm = () => {
+    setAdmStaffFullName('');
+    setAdmStaffFatherName('');
+    setAdmStaffDob('');
+    setAdmStaffGender('Male');
+    setAdmStaffDesignation('Teacher');
+    setAdmStaffDepartment('Academic');
+    setAdmStaffMobile('');
+    setAdmStaffEmergencyName('');
+    setAdmStaffEmergencyMobile('');
+    setAdmStaffEmail('');
+    setAdmStaffAddress('');
+    setAdmStaffJoiningDate(getTodayDateString());
+    setAdmStaffFormError(null);
+  };
+
+  const handleSaveStaff = (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!admStaffFullName.trim()) {
+      setAdmStaffFormError("Staff Full Name is required.");
+      return;
+    }
+    if (!admStaffFatherName.trim()) {
+      setAdmStaffFormError("Father's Name is required.");
+      return;
+    }
+    if (!admStaffDob) {
+      setAdmStaffFormError("Date of Birth is required.");
+      return;
+    }
+    if (!admStaffMobile.trim()) {
+      setAdmStaffFormError("Contact Mobile Number is required.");
+      return;
+    }
+    if (admStaffMobile.length !== 11) {
+      setAdmStaffFormError("Contact Mobile Number must be exactly 11 digits starting with 0.");
+      return;
+    }
+    if (admStaffEmergencyMobile && admStaffEmergencyMobile.length !== 11) {
+      setAdmStaffFormError("Emergency Mobile Number must be exactly 11 digits starting with 0 if provided.");
+      return;
+    }
+    if (!admStaffAddress.trim()) {
+      setAdmStaffFormError("Residential Address is required.");
+      return;
+    }
+
+    const formattedId = getNextStaffId(staff);
+
+    const newStaff: Staff = {
+      id: formattedId,
+      name: admStaffFullName.trim(),
+      fatherName: admStaffFatherName.trim(),
+      dateOfBirth: admStaffDob,
+      gender: admStaffGender,
+      designation: admStaffDesignation,
+      department: admStaffDepartment,
+      mobile: admStaffMobile.trim(),
+      emergencyName: admStaffEmergencyName.trim(),
+      emergencyMobile: admStaffEmergencyMobile.trim(),
+      email: admStaffEmail.trim() || undefined,
+      address: admStaffAddress.trim(),
+      joiningDate: admStaffJoiningDate
+    };
+
+    const saveToDb = async () => {
+      if (isFirebaseConfigured && db) {
+        try {
+          const batch = writeBatch(db);
+          batch.set(doc(db, 'staff', formattedId), cleanUndefined(newStaff));
+          await batch.commit();
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, `staff/${formattedId}`);
+        }
+      } else {
+        setStaff(prev => [...prev, newStaff]);
+      }
+    };
+
+    saveToDb();
+
+    setToastMessage({
+      type: 'success',
+      text: `Staff ${admStaffFullName} has been registered successfully! Staff ID is: ${formattedId}`
+    });
+
+    clearStaffForm();
+    setActiveTab('staff_list');
+  };
+
+  const handleUpdateStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!editStaffFullName.trim()) {
+      setEditStaffFormError("Staff Full Name is required.");
+      return;
+    }
+    if (!editStaffFatherName.trim()) {
+      setEditStaffFormError("Father's Name is required.");
+      return;
+    }
+    if (!editStaffDob) {
+      setEditStaffFormError("Date of Birth is required.");
+      return;
+    }
+    if (!editStaffMobile.trim()) {
+      setEditStaffFormError("Contact Mobile Number is required.");
+      return;
+    }
+    if (editStaffMobile.length !== 11) {
+      setEditStaffFormError("Contact Mobile Number must be exactly 11 digits starting with 0.");
+      return;
+    }
+    if (editStaffEmergencyMobile && editStaffEmergencyMobile.length !== 11) {
+      setEditStaffFormError("Emergency Mobile Number must be exactly 11 digits starting with 0 if provided.");
+      return;
+    }
+    if (!editStaffAddress.trim()) {
+      setEditStaffFormError("Residential Address is required.");
+      return;
+    }
+
+    const updatedStaff: Staff = {
+      id: editStaffId,
+      name: editStaffFullName.trim(),
+      fatherName: editStaffFatherName.trim(),
+      dateOfBirth: editStaffDob,
+      gender: editStaffGender,
+      designation: editStaffDesignation,
+      department: editStaffDepartment,
+      mobile: editStaffMobile.trim(),
+      emergencyName: editStaffEmergencyName.trim(),
+      emergencyMobile: editStaffEmergencyMobile.trim(),
+      email: editStaffEmail.trim() || undefined,
+      address: editStaffAddress.trim(),
+      joiningDate: editStaffJoiningDate
+    };
+
+    const updateDb = async () => {
+      if (isFirebaseConfigured && db) {
+        try {
+          const batch = writeBatch(db);
+          batch.set(doc(db, 'staff', editStaffId), cleanUndefined(updatedStaff), { merge: true });
+          await batch.commit();
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, `staff/${editStaffId}`);
+        }
+      } else {
+        setStaff(prev => prev.map(s => s.id === editStaffId ? updatedStaff : s));
+      }
+    };
+
+    await updateDb();
+
+    setToastMessage({
+      type: 'success',
+      text: `Staff details for ${editStaffFullName} updated successfully.`
+    });
+
+    setIsEditingStaff(false);
+  };
+
+  const handleBulkDeleteStaff = async () => {
+    if (selectedStaffIds.length === 0) return;
+
+    const confirmDelete = window.confirm(
+      `Are you sure you want to permanently delete the ${selectedStaffIds.length} selected staff member(s)? This action cannot be undone.`
+    );
+    if (!confirmDelete) return;
+
+    setLoaderTitle('Deleting Staff Records');
+    setLoaderSubtitle(`Removing ${selectedStaffIds.length} staff profile(s) from database...`);
+    setIsSubmittingFee(true);
+
+    try {
+      if (isFirebaseConfigured && db) {
+        const batch = writeBatch(db);
+        selectedStaffIds.forEach(id => {
+          batch.delete(doc(db, 'staff', id));
+        });
+        await batch.commit();
+      } else {
+        setStaff(prev => prev.filter(s => !selectedStaffIds.includes(s.id)));
+      }
+
+      setSelectedStaffIds([]);
+      setToastMessage({
+        type: 'success',
+        text: `Successfully deleted ${selectedStaffIds.length} staff member(s).`
+      });
+    } catch (error: any) {
+      console.error("Error bulk deleting staff:", error);
+      alert("Error deleting staff: " + error.message);
+    } finally {
+      setIsSubmittingFee(false);
+    }
+  };
 
   // --- EDIT STUDENT PROFILE STATE ---
   const [isEditingStudent, setIsEditingStudent] = useState<boolean>(false);
@@ -1581,6 +1884,22 @@ export default function App() {
               <span>Student Registry</span>
             </button>
 
+            <button
+              id="nav-btn-staff"
+              onClick={() => {
+                setActiveTab('staff_list');
+                setSelectedStaffDetailId(null);
+                setSelectedStudentDetailId(null);
+              }}
+              className={`w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-full text-[11px] font-semibold uppercase tracking-wider transition-all duration-150 ${activeTab === 'staff_list' && !selectedStaffDetailId
+                ? 'bg-white text-[#1B2D5B] shadow-sm'
+                : 'text-white/80 hover:bg-white/10 hover:text-white'
+                }`}
+            >
+              <Users className="w-4 h-4 shrink-0" />
+              <span>Staff Registry</span>
+            </button>
+
             {currentUser?.role === 'super_admin' && (
               <button
                 id="nav-btn-admission"
@@ -1663,15 +1982,21 @@ export default function App() {
         <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-100 px-8 py-5 flex items-center justify-between shrink-0 shadow-sm">
           <div className="flex items-center space-x-2">
             <h2 className="text-lg font-bold tracking-tight text-[#1B2D5B]">
-              {selectedStudentDetailId
-                ? 'Student Fee Profile Details'
-                : activeTab === 'dashboard'
-                  ? 'Accounts Dashboard Overview'
-                  : activeTab === 'fee_submission'
-                    ? 'Student Fee Submission'
-                    : activeTab === 'student_list'
-                      ? 'Student Database Directory'
-                      : 'New Admission Form'}
+              {selectedStaffDetailId
+                ? 'Staff Member Profile Details'
+                : selectedStudentDetailId
+                  ? 'Student Fee Profile Details'
+                  : activeTab === 'dashboard'
+                    ? 'Accounts Dashboard Overview'
+                    : activeTab === 'fee_submission'
+                      ? 'Student Fee Submission'
+                      : activeTab === 'student_list'
+                        ? 'Student Database Directory'
+                        : activeTab === 'staff_list'
+                          ? 'Staff Database Directory'
+                          : activeTab === 'add_staff'
+                            ? 'Staff Registration Form'
+                            : 'New Admission Form'}
             </h2>
           </div>
 
@@ -1726,7 +2051,175 @@ export default function App() {
         {/* WORKSPACE CONTAINERS */}
         <section className="flex-1 p-8">
 
-          {selectedStudentDetailId ? (
+          {selectedStaffDetailId ? (
+            /* =========================================================
+               WINDOW X — STAFF PROFILE DETAILS SECTION (SUB-TAB)
+               ========================================================= */
+            <motion.div
+              id="window-staff-details"
+              initial={{ opacity: 0, x: 20 }}
+              animate={{ opacity: 1, x: 0 }}
+              className="max-w-4xl mx-auto space-y-6"
+            >
+              {/* Back Header Nav bar */}
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-none">
+                <button
+                  id="staff-details-back"
+                  onClick={() => setSelectedStaffDetailId(null)}
+                  className="inline-flex items-center space-x-2 text-[#1B2D5B] bg-white hover:bg-slate-50 border border-slate-200 rounded-lg p-2.5 py-1.5 shadow-sm duration-150 transition-all font-semibold text-xs tracking-wider uppercase cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>Back to Staff List</span>
+                </button>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {selectedStaffDetailed && currentUser?.role === 'super_admin' && (
+                    <button
+                      id="edit-staff-profile-btn"
+                      onClick={() => {
+                        setEditStaffId(selectedStaffDetailed.id);
+                        setEditStaffFullName(selectedStaffDetailed.name);
+                        setEditStaffFatherName(selectedStaffDetailed.fatherName);
+                        setEditStaffDob(selectedStaffDetailed.dateOfBirth);
+                        setEditStaffGender(selectedStaffDetailed.gender);
+                        setEditStaffDesignation(selectedStaffDetailed.designation);
+                        setEditStaffDepartment(selectedStaffDetailed.department);
+                        setEditStaffMobile(selectedStaffDetailed.mobile);
+                        setEditStaffEmergencyName(selectedStaffDetailed.emergencyName);
+                        setEditStaffEmergencyMobile(selectedStaffDetailed.emergencyMobile);
+                        setEditStaffEmail(selectedStaffDetailed.email || '');
+                        setEditStaffAddress(selectedStaffDetailed.address);
+                        setEditStaffJoiningDate(selectedStaffDetailed.joiningDate);
+                        setEditStaffFormError(null);
+                        setIsEditingStaff(true);
+                      }}
+                      className="inline-flex items-center space-x-2 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold shadow-sm transition-all duration-150 uppercase tracking-wider cursor-pointer border border-slate-200"
+                    >
+                      <User className="w-4 h-4 text-slate-500" />
+                      <span>Edit Profile</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {selectedStaffDetailed ? (
+                <>
+                  {/* Staff Info Profile Hero Panel */}
+                  <div className="bg-white border border-slate-100 shadow-sm rounded-xl p-6 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
+                    <div className="flex items-center space-x-4">
+                      {/* Avatar preview */}
+                      <div className="w-16 h-16 rounded-xl bg-[#F4F6FB] border border-slate-100 flex items-center justify-center text-[#1B2D5B] font-bold text-xl shrink-0 overflow-hidden">
+                        {selectedStaffDetailed.photoUrl ? (
+                          <img
+                            src={selectedStaffDetailed.photoUrl}
+                            alt={selectedStaffDetailed.name}
+                            className="w-full h-full object-cover"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          selectedStaffDetailed.name.substring(0, 2).toUpperCase()
+                        )}
+                      </div>
+                      <div className="space-y-1 font-semibold">
+                        <div className="flex items-center space-x-2">
+                          <h3 className="text-lg font-bold text-[#1B2D5B]">{selectedStaffDetailed.name}</h3>
+                          <span className="px-2 py-0.5 bg-[#F4F6FB] text-[#1B2D5B] rounded text-[11px] font-semibold font-mono border border-slate-100">
+                            {selectedStaffDetailed.id}
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-400 font-medium flex flex-wrap items-center gap-x-4 gap-y-1">
+                          <span className="flex items-center gap-1">
+                            <span className="font-semibold text-slate-600">Designation:</span> {selectedStaffDetailed.designation} ({selectedStaffDetailed.department})
+                          </span>
+                          <span className="text-slate-300">•</span>
+                          <span className="flex items-center gap-1">
+                            <span className="font-semibold text-slate-600">Father's Name:</span> {selectedStaffDetailed.fatherName}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Quick Contacts Panel */}
+                    <div className="w-full md:w-auto p-4 bg-slate-50 border border-slate-200/60 rounded-xl text-xs space-y-1.5 font-medium text-slate-600 shadow-sm">
+                      <div className="flex items-center space-x-2">
+                        <Phone className="w-3.5 h-3.5 text-slate-400" />
+                        <span><strong className="text-slate-700 font-semibold">Contact Mobile:</strong> <span className="font-mono">{selectedStaffDetailed.mobile}</span></span>
+                      </div>
+                      {selectedStaffDetailed.email && (
+                        <div className="flex items-center space-x-2">
+                          <Mail className="w-3.5 h-3.5 text-slate-400" />
+                          <span><strong className="text-slate-700 font-semibold">Email:</strong> {selectedStaffDetailed.email}</span>
+                        </div>
+                      )}
+                      <div className="flex items-center space-x-2">
+                        <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                        <span className="truncate max-w-xs"><strong className="text-slate-700 font-semibold">Address:</strong> {selectedStaffDetailed.address}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Staff Info Details Board */}
+                  <div className="bg-white border border-slate-100 shadow-sm rounded-xl p-6 space-y-4">
+                    <div>
+                      <h4 className="text-[#1B2D5B] font-bold text-base">Full Profile Information</h4>
+                      <p className="text-xs text-slate-400 mt-0.5">Comprehensive view of staff member records.</p>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs text-slate-650 font-medium">
+                      <div className="space-y-3.5 bg-slate-50/50 p-4 border border-slate-100 rounded-xl">
+                        <h5 className="font-bold text-[#1B2D5B] uppercase text-[10px] tracking-wider border-b pb-2">Employment & Role</h5>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Designation / Position:</span>
+                          <span className="font-semibold text-slate-800">{selectedStaffDetailed.designation}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Department:</span>
+                          <span className="font-semibold text-slate-800">{selectedStaffDetailed.department}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Joining Date:</span>
+                          <span className="font-semibold text-slate-800 font-mono">{selectedStaffDetailed.joiningDate}</span>
+                        </div>
+                      </div>
+
+                      <div className="space-y-3.5 bg-slate-50/50 p-4 border border-slate-100 rounded-xl">
+                        <h5 className="font-bold text-[#1B2D5B] uppercase text-[10px] tracking-wider border-b pb-2">Personal & Family</h5>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Father's Name:</span>
+                          <span className="font-semibold text-slate-800">{selectedStaffDetailed.fatherName}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Date of Birth:</span>
+                          <span className="font-semibold text-slate-800 font-mono">{selectedStaffDetailed.dateOfBirth}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Gender:</span>
+                          <span className="font-semibold text-slate-800">{selectedStaffDetailed.gender}</span>
+                        </div>
+                      </div>
+
+                      <div className="md:col-span-2 space-y-3.5 bg-slate-50/50 p-4 border border-slate-100 rounded-xl">
+                        <h5 className="font-bold text-[#1B2D5B] uppercase text-[10px] tracking-wider border-b pb-2">Emergency Contacts & Info</h5>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Emergency Contact Person:</span>
+                            <span className="font-semibold text-slate-800">{selectedStaffDetailed.emergencyName || 'N/A'}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Emergency Contact Number:</span>
+                            <span className="font-semibold text-slate-800 font-mono">{selectedStaffDetailed.emergencyMobile || 'N/A'}</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="p-6 bg-rose-50 border border-rose-100 rounded-xl text-rose-800 font-semibold text-sm uppercase">
+                  Staff record could not be extracted correctly.
+                </div>
+              )}
+            </motion.div>
+          ) : selectedStudentDetailId ? (
             /* =========================================================
                WINDOW 3 — STUDENT FEE DETAILS SECTION (SUB-TAB)
                ========================================================= */
@@ -3198,6 +3691,452 @@ export default function App() {
                 )}
               </div>
             </motion.div>
+          ) : activeTab === 'staff_list' ? (
+            /* =========================================================
+               WINDOW Y — STAFF LIST & DIRECTORY
+               ========================================================= */
+            <motion.div
+              id="window-staff-list"
+              initial={{ opacity: 0, y: 15 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="max-w-6xl mx-auto space-y-6"
+            >
+              {/* Header and Controls Row */}
+              <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                <div className="flex-1 max-w-md relative">
+                  <span className="absolute left-3.5 top-3 text-slate-400">
+                    <Search className="w-4 h-4" />
+                  </span>
+                  <input
+                    id="staff-search-bar"
+                    type="text"
+                    value={staffSearchQuery}
+                    onChange={(e) => setStaffSearchQuery(e.target.value)}
+                    placeholder="Search by staff full name or ID..."
+                    className="w-full pl-10 pr-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all placeholder:text-slate-400"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  {/* Designation filter */}
+                  <select
+                    id="designation-filter-select"
+                    value={selectedDesignationFilter}
+                    onChange={(e) => setSelectedDesignationFilter(e.target.value)}
+                    className="px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-700 cursor-pointer transition-all"
+                  >
+                    <option value="All">All Designations</option>
+                    {staffDesignations.map(des => (
+                      <option key={des} value={des}>{des}</option>
+                    ))}
+                  </select>
+
+                  {/* Department filter */}
+                  <select
+                    id="department-filter-select"
+                    value={selectedDepartmentFilter}
+                    onChange={(e) => setSelectedDepartmentFilter(e.target.value)}
+                    className="px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-700 cursor-pointer transition-all"
+                  >
+                    <option value="All">All Departments</option>
+                    {staffDepartments.map(dept => (
+                      <option key={dept} value={dept}>{dept}</option>
+                    ))}
+                  </select>
+
+                  {/* Add Staff CTA Button */}
+                  {currentUser?.role === 'super_admin' && (
+                    <button
+                      id="btn-goto-staff-registration"
+                      onClick={() => {
+                        clearStaffForm();
+                        setActiveTab('add_staff');
+                      }}
+                      className="px-5 py-2 bg-[#1B2D5B] hover:bg-[#142247] text-white rounded-lg text-sm font-semibold transition-all flex items-center space-x-2 cursor-pointer shadow-sm"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Add New Staff</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Main Directory Table card */}
+              <div className="bg-white border border-slate-100 rounded-xl shadow-sm overflow-hidden">
+                <div className="p-6 border-b border-slate-100 flex justify-between items-center flex-wrap gap-4 bg-slate-50/50">
+                  <div>
+                    <h3 className="text-base font-semibold text-slate-800 tracking-tight">Staff Registry Directory</h3>
+                    <p className="text-xs text-slate-400 mt-1">Showing {filteredStaff.length} of {staff.length} registered staff members in the school database.</p>
+                  </div>
+
+                  {/* Bulk Actions Panel */}
+                  <div className="flex items-center gap-3">
+                    <button
+                      id="bulk-delete-staff-btn"
+                      onClick={handleBulkDeleteStaff}
+                      disabled={selectedStaffIds.length === 0}
+                      className={`px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 shadow-sm ${
+                        selectedStaffIds.length > 0
+                          ? 'bg-rose-600 hover:bg-rose-700 text-white cursor-pointer hover:shadow'
+                          : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
+                      }`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete ({selectedStaffIds.length})</span>
+                    </button>
+                  </div>
+                </div>
+
+                {filteredStaff.length === 0 ? (
+                  <div className="p-12 text-center text-slate-500 space-y-4">
+                    <Users className="w-12 h-12 mx-auto text-slate-300" />
+                    <p className="text-sm font-semibold text-slate-600">No staff records match filters</p>
+                    <button
+                      onClick={() => {
+                        setStaffSearchQuery('');
+                        setSelectedDesignationFilter('All');
+                        setSelectedDepartmentFilter('All');
+                      }}
+                      className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-lg cursor-pointer transition-colors"
+                    >
+                      Reset Filters
+                    </button>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-100 text-slate-400 text-[10px] font-bold uppercase tracking-wider">
+                          <th className="px-6 py-4 w-12 text-center">
+                            <input
+                              type="checkbox"
+                              aria-label="Select all staff"
+                              checked={filteredStaff.length > 0 && filteredStaff.every(s => selectedStaffIds.includes(s.id))}
+                              onChange={handleToggleSelectAllStaff}
+                              className="rounded border-slate-300 text-[#1B2D5B] focus:ring-[#1B2D5B] cursor-pointer"
+                            />
+                          </th>
+                          <th className="px-6 py-4">Staff ID</th>
+                          <th className="px-6 py-4">Full Name</th>
+                          <th className="px-6 py-4">Designation</th>
+                          <th className="px-6 py-4">Department</th>
+                          <th className="px-6 py-4">Contact Mobile</th>
+                          <th className="px-6 py-4 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-slate-700">
+                        {filteredStaff.map(member => {
+                          const isSelected = selectedStaffIds.includes(member.id);
+                          return (
+                            <tr
+                              key={member.id}
+                              onClick={() => setSelectedStaffDetailId(member.id)}
+                              className={`hover:bg-slate-50/70 transition-colors cursor-pointer group ${
+                                isSelected ? 'bg-slate-50/40' : ''
+                              }`}
+                            >
+                              <td className="px-6 py-4 text-center" onClick={(e) => e.stopPropagation()}>
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Select staff ${member.name}`}
+                                  checked={isSelected}
+                                  onChange={() => handleToggleSelectStaff(member.id)}
+                                  className="rounded border-slate-300 text-[#1B2D5B] focus:ring-[#1B2D5B] cursor-pointer"
+                                />
+                              </td>
+                              <td className="px-6 py-4 font-mono font-bold text-slate-600">
+                                {member.id}
+                              </td>
+                              <td className="px-6 py-4 font-bold text-slate-800">
+                                {member.name}
+                              </td>
+                              <td className="px-6 py-4 font-semibold text-slate-600">
+                                {member.designation}
+                              </td>
+                              <td className="px-6 py-4 text-slate-500 font-semibold">
+                                {member.department}
+                              </td>
+                              <td className="px-6 py-4 font-mono text-slate-500">
+                                {member.mobile}
+                              </td>
+                              <td className="px-6 py-4 text-right">
+                                <span className="inline-flex items-center text-xs text-[#1B2D5B] font-bold tracking-wider group-hover:underline">
+                                  Profile →
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          ) : activeTab === 'add_staff' ? (
+            /* =========================================================
+               WINDOW Z — NEW STAFF REGISTRATION FORM
+               ========================================================= */
+            <motion.div
+              id="window-staff-registration"
+              initial={{ opacity: 0, y: 15 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="max-w-4xl mx-auto space-y-6"
+            >
+              <div className="bg-white border border-slate-100 rounded-xl shadow-sm overflow-hidden">
+                <form id="staff-form-element" onSubmit={handleSaveStaff} className="p-8 space-y-8">
+                  <div className="pb-4 border-b border-slate-100 flex justify-between items-start flex-wrap gap-4">
+                    <div>
+                      <h3 className="text-base font-semibold text-slate-800 tracking-tight">Staff Registration Entry</h3>
+                      <p className="text-xs text-slate-400 mt-1">Complete personal, role, and contact information to register new staff.</p>
+                    </div>
+                    <div className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg text-slate-600 text-xs font-semibold flex items-center gap-1.5 select-none font-mono">
+                      <Calendar className="w-3.5 h-3.5 text-slate-500" />
+                      <span>Date: {admStaffJoiningDate}</span>
+                    </div>
+                  </div>
+
+                  {admStaffFormError && (
+                    <div className="p-4 bg-rose-50 border border-rose-100 text-rose-800 text-xs font-semibold rounded-lg flex items-center space-x-2">
+                      <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+                      <span>{admStaffFormError}</span>
+                    </div>
+                  )}
+
+                  <div className="space-y-8">
+                    {/* Section 1: Personal info */}
+                    <div className="space-y-4">
+                      <div className="flex items-center space-x-2">
+                        <span className="w-6 h-6 rounded-lg bg-slate-100 text-[#1B2D5B] font-semibold text-xs inline-flex items-center justify-center">1</span>
+                        <h4 className="text-xs font-semibold text-slate-800 tracking-wider uppercase">Personal Information</h4>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="staff-fullname">
+                            Staff Full Name <span className="text-rose-500 font-bold">*</span>
+                          </label>
+                          <input
+                            id="staff-fullname"
+                            type="text"
+                            value={admStaffFullName}
+                            onChange={(e) => setAdmStaffFullName(e.target.value)}
+                            placeholder="e.g. Asma Jamil"
+                            className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all placeholder:text-slate-400"
+                            required
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="staff-fathername">
+                            Father's / Spouse's Name <span className="text-rose-500 font-bold">*</span>
+                          </label>
+                          <input
+                            id="staff-fathername"
+                            type="text"
+                            value={admStaffFatherName}
+                            onChange={(e) => setAdmStaffFatherName(e.target.value)}
+                            placeholder="e.g. Muhammad Jamil"
+                            className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all placeholder:text-slate-400"
+                            required
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="staff-dob">
+                            Date of Birth <span className="text-rose-500 font-bold">*</span>
+                          </label>
+                          <input
+                            id="staff-dob"
+                            type="date"
+                            value={admStaffDob}
+                            onChange={(e) => setAdmStaffDob(e.target.value)}
+                            className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all font-mono"
+                            required
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="staff-gender">
+                            Gender
+                          </label>
+                          <select
+                            id="staff-gender"
+                            value={admStaffGender}
+                            onChange={(e) => setAdmStaffGender(e.target.value as any)}
+                            className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-700 cursor-pointer transition-all"
+                          >
+                            <option value="Male">Male</option>
+                            <option value="Female">Female</option>
+                            <option value="Other">Other</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Section 2: Role & Department */}
+                    <div className="space-y-4">
+                      <div className="flex items-center space-x-2">
+                        <span className="w-6 h-6 rounded-lg bg-slate-100 text-[#1B2D5B] font-semibold text-xs inline-flex items-center justify-center">2</span>
+                        <h4 className="text-xs font-semibold text-slate-800 tracking-wider uppercase">Role & Employment Details</h4>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="staff-designation">
+                            Designation
+                          </label>
+                          <select
+                            id="staff-designation"
+                            value={admStaffDesignation}
+                            onChange={(e) => setAdmStaffDesignation(e.target.value)}
+                            className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-700 cursor-pointer transition-all"
+                          >
+                            {staffDesignations.map(des => (
+                              <option key={des} value={des}>{des}</option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="staff-department">
+                            Department
+                          </label>
+                          <select
+                            id="staff-department"
+                            value={admStaffDepartment}
+                            onChange={(e) => setAdmStaffDepartment(e.target.value)}
+                            className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-700 cursor-pointer transition-all"
+                          >
+                            {staffDepartments.map(dept => (
+                              <option key={dept} value={dept}>{dept}</option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="staff-joining-date-picker">
+                            Joining / Reg Date
+                          </label>
+                          <input
+                            id="staff-joining-date-picker"
+                            type="date"
+                            value={admStaffJoiningDate}
+                            onChange={(e) => setAdmStaffJoiningDate(e.target.value)}
+                            className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all font-mono"
+                            required
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Section 3: Contacts */}
+                    <div className="space-y-4">
+                      <div className="flex items-center space-x-2">
+                        <span className="w-6 h-6 rounded-lg bg-slate-100 text-[#1B2D5B] font-semibold text-xs inline-flex items-center justify-center">3</span>
+                        <h4 className="text-xs font-semibold text-slate-800 tracking-wider uppercase">Contact & Emergency Details</h4>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="staff-mobile">
+                            Contact Mobile <span className="text-rose-500 font-bold">*</span>
+                          </label>
+                          <input
+                            id="staff-mobile"
+                            type="text"
+                            value={admStaffMobile}
+                            onChange={(e) => setAdmStaffMobile(formatPhoneNumber(e.target.value))}
+                            placeholder="e.g. 03001234567"
+                            className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all font-mono"
+                            required
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="staff-emergency-name">
+                            Emergency Contact Name
+                          </label>
+                          <input
+                            id="staff-emergency-name"
+                            type="text"
+                            value={admStaffEmergencyName}
+                            onChange={(e) => setAdmStaffEmergencyName(e.target.value)}
+                            placeholder="e.g. Muhammad Jamil"
+                            className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all placeholder:text-slate-400"
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="staff-emergency-mobile">
+                            Emergency Contact Mobile
+                          </label>
+                          <input
+                            id="staff-emergency-mobile"
+                            type="text"
+                            value={admStaffEmergencyMobile}
+                            onChange={(e) => setAdmStaffEmergencyMobile(formatPhoneNumber(e.target.value))}
+                            placeholder="e.g. 03451122334"
+                            className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all font-mono"
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="staff-email">
+                            Email Address
+                          </label>
+                          <input
+                            id="staff-email"
+                            type="email"
+                            value={admStaffEmail}
+                            onChange={(e) => setAdmStaffEmail(e.target.value)}
+                            placeholder="e.g. staff@national.edu (Optional)"
+                            className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all placeholder:text-slate-400"
+                          />
+                        </div>
+
+                        <div className="sm:col-span-2 space-y-1.5">
+                          <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="staff-address">
+                            Residential Address <span className="text-rose-500 font-bold">*</span>
+                          </label>
+                          <textarea
+                            id="staff-address"
+                            value={admStaffAddress}
+                            onChange={(e) => setAdmStaffAddress(e.target.value)}
+                            placeholder="Please provide full domestic/mailing address..."
+                            rows={1.5}
+                            className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all placeholder:text-slate-400"
+                            required
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Form bottom action row */}
+                  <div className="pt-6 border-t border-slate-100 flex flex-col sm:flex-row justify-end items-stretch sm:items-center gap-3">
+                    <button
+                      id="cancel-staff-btn"
+                      type="button"
+                      onClick={() => {
+                        clearStaffForm();
+                        setActiveTab('staff_list');
+                      }}
+                      className="px-6 py-2 rounded-lg border border-slate-200 text-slate-600 bg-white font-semibold hover:bg-slate-50 text-xs tracking-wider transition-all shadow-sm cursor-pointer"
+                    >
+                      Cancel Registration
+                    </button>
+                    <button
+                      id="save-staff-btn"
+                      type="submit"
+                      className="px-8 py-2 rounded-lg bg-[#1B2D5B] hover:bg-[#142247] text-white font-semibold uppercase text-xs tracking-wider transition-all shadow-sm cursor-pointer"
+                    >
+                      Save & Register Staff
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </motion.div>
           ) : (
             /* =========================================================
                WINDOW 4 — NEW STUDENT ADMISSION FORM
@@ -3671,9 +4610,261 @@ export default function App() {
           </div>
         </div>
       )}
-      {/* EDIT STUDENT PROFILE MODAL */}
-      <AnimatePresence>
-        {isEditingStudent && (
+        {isEditingStaff && (
+          <div className="fixed inset-0 z-50 bg-[#1B2D5B]/30 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-white rounded-2xl border border-slate-100 shadow-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto"
+            >
+              <form onSubmit={handleUpdateStaff} className="p-8 space-y-8">
+                <div className="pb-4 border-b border-slate-100 flex justify-between items-start flex-wrap gap-4">
+                  <div>
+                    <h3 className="text-base font-semibold text-slate-800 tracking-tight">Edit Staff Profile</h3>
+                    <p className="text-xs text-slate-400 mt-1">Modify personal, role, and contact information for this staff member.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingStaff(false)}
+                    className="text-slate-400 hover:text-slate-600 font-semibold text-xs uppercase tracking-wider cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+
+                {editStaffFormError && (
+                  <div className="p-4 bg-rose-50 border border-rose-100 text-rose-800 text-xs font-semibold rounded-lg flex items-center space-x-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+                    <span>{editStaffFormError}</span>
+                  </div>
+                )}
+
+                <div className="space-y-8">
+                  {/* Section 1: Personal info */}
+                  <div className="space-y-4">
+                    <div className="flex items-center space-x-2">
+                      <span className="w-6 h-6 rounded-lg bg-slate-100 text-[#1B2D5B] font-semibold text-xs inline-flex items-center justify-center">1</span>
+                      <h4 className="text-xs font-semibold text-slate-800 tracking-wider uppercase">Personal Information</h4>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="edit-staff-fullname">
+                          Staff Full Name <span className="text-rose-500 font-bold">*</span>
+                        </label>
+                        <input
+                          id="edit-staff-fullname"
+                          type="text"
+                          value={editStaffFullName}
+                          onChange={(e) => setEditStaffFullName(e.target.value)}
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all"
+                          required
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="edit-staff-fathername">
+                          Father's / Spouse's Name <span className="text-rose-500 font-bold">*</span>
+                        </label>
+                        <input
+                          id="edit-staff-fathername"
+                          type="text"
+                          value={editStaffFatherName}
+                          onChange={(e) => setEditStaffFatherName(e.target.value)}
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all"
+                          required
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="edit-staff-dob">
+                          Date of Birth <span className="text-rose-500 font-bold">*</span>
+                        </label>
+                        <input
+                          id="edit-staff-dob"
+                          type="date"
+                          value={editStaffDob}
+                          onChange={(e) => setEditStaffDob(e.target.value)}
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all font-mono"
+                          required
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="edit-staff-gender">
+                          Gender
+                        </label>
+                        <select
+                          id="edit-staff-gender"
+                          value={editStaffGender}
+                          onChange={(e) => setEditStaffGender(e.target.value as any)}
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-700 cursor-pointer transition-all"
+                        >
+                          <option value="Male">Male</option>
+                          <option value="Female">Female</option>
+                          <option value="Other">Other</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Section 2: Role & Department */}
+                  <div className="space-y-4">
+                    <div className="flex items-center space-x-2">
+                      <span className="w-6 h-6 rounded-lg bg-slate-100 text-[#1B2D5B] font-semibold text-xs inline-flex items-center justify-center">2</span>
+                      <h4 className="text-xs font-semibold text-slate-800 tracking-wider uppercase">Role & Employment Details</h4>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="edit-staff-designation">
+                          Designation
+                        </label>
+                        <select
+                          id="edit-staff-designation"
+                          value={editStaffDesignation}
+                          onChange={(e) => setEditStaffDesignation(e.target.value)}
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-700 cursor-pointer transition-all"
+                        >
+                          {staffDesignations.map(des => (
+                            <option key={des} value={des}>{des}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="edit-staff-department">
+                          Department
+                        </label>
+                        <select
+                          id="edit-staff-department"
+                          value={editStaffDepartment}
+                          onChange={(e) => setEditStaffDepartment(e.target.value)}
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-700 cursor-pointer transition-all"
+                        >
+                          {staffDepartments.map(dept => (
+                            <option key={dept} value={dept}>{dept}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="edit-staff-joining-date-picker">
+                          Joining / Reg Date
+                        </label>
+                        <input
+                          id="edit-staff-joining-date-picker"
+                          type="date"
+                          value={editStaffJoiningDate}
+                          onChange={(e) => setEditStaffJoiningDate(e.target.value)}
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all font-mono"
+                          required
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Section 3: Contacts */}
+                  <div className="space-y-4">
+                    <div className="flex items-center space-x-2">
+                      <span className="w-6 h-6 rounded-lg bg-slate-100 text-[#1B2D5B] font-semibold text-xs inline-flex items-center justify-center">3</span>
+                      <h4 className="text-xs font-semibold text-slate-800 tracking-wider uppercase">Contact & Emergency Details</h4>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="edit-staff-mobile">
+                          Contact Mobile <span className="text-rose-500 font-bold">*</span>
+                        </label>
+                        <input
+                          id="edit-staff-mobile"
+                          type="text"
+                          value={editStaffMobile}
+                          onChange={(e) => setEditStaffMobile(formatPhoneNumber(e.target.value))}
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all font-mono"
+                          required
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="edit-staff-emergency-name">
+                          Emergency Contact Name
+                        </label>
+                        <input
+                          id="edit-staff-emergency-name"
+                          type="text"
+                          value={editStaffEmergencyName}
+                          onChange={(e) => setEditStaffEmergencyName(e.target.value)}
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="edit-staff-emergency-mobile">
+                          Emergency Contact Mobile
+                        </label>
+                        <input
+                          id="edit-staff-emergency-mobile"
+                          type="text"
+                          value={editStaffEmergencyMobile}
+                          onChange={(e) => setEditStaffEmergencyMobile(formatPhoneNumber(e.target.value))}
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all font-mono"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="edit-staff-email">
+                          Email Address
+                        </label>
+                        <input
+                          id="edit-staff-email"
+                          type="email"
+                          value={editStaffEmail}
+                          onChange={(e) => setEditStaffEmail(e.target.value)}
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2 space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="edit-staff-address">
+                          Residential Address <span className="text-rose-500 font-bold">*</span>
+                        </label>
+                        <textarea
+                          id="edit-staff-address"
+                          value={editStaffAddress}
+                          onChange={(e) => setEditStaffAddress(e.target.value)}
+                          rows={2}
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all"
+                          required
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-6 border-t border-slate-100 flex justify-end space-x-3">
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingStaff(false)}
+                    className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold uppercase tracking-wider duration-150 transition-all cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold uppercase tracking-wider duration-150 transition-all shadow-md cursor-pointer"
+                  >
+                    Save Changes
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+
+        <AnimatePresence>
+          {isEditingStudent && (
           <div className="fixed inset-0 z-50 bg-[#1B2D5B]/30 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
