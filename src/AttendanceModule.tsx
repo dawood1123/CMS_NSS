@@ -152,14 +152,34 @@ const SettingsModal: React.FC<{
   onSave: (s: AttendanceSettings) => void;
 }> = ({ settings, onClose, onSave }) => {
   const [form, setForm] = useState<AttendanceSettings>({ ...settings });
-  const [holidayInput, setHolidayInput] = useState('');
+  const [holidayStart, setHolidayStart] = useState('');
+  const [holidayEnd, setHolidayEnd] = useState('');
 
   const addHoliday = () => {
-    if (!holidayInput) return;
-    if (!form.manualHolidays.includes(holidayInput)) {
-      setForm(prev => ({ ...prev, manualHolidays: [...prev.manualHolidays, holidayInput].sort() }));
+    if (!holidayStart) return;
+    const start = new Date(holidayStart);
+    const end = holidayEnd ? new Date(holidayEnd) : new Date(holidayStart);
+    
+    if (start > end) return; // invalid range
+
+    const datesToAdd: string[] = [];
+    const current = new Date(start);
+    while (current <= end) {
+      const dStr = `${current.getFullYear()}-${String(current.getMonth() + 1).padStart(2, '0')}-${String(current.getDate()).padStart(2, '0')}`;
+      if (!form.manualHolidays.includes(dStr)) {
+        datesToAdd.push(dStr);
+      }
+      current.setDate(current.getDate() + 1);
     }
-    setHolidayInput('');
+
+    if (datesToAdd.length > 0) {
+      setForm(prev => ({ 
+        ...prev, 
+        manualHolidays: [...prev.manualHolidays, ...datesToAdd].sort() 
+      }));
+    }
+    setHolidayStart('');
+    setHolidayEnd('');
   };
 
   const removeHoliday = (h: string) =>
@@ -253,13 +273,21 @@ const SettingsModal: React.FC<{
               Manual Holidays
             </h4>
             <div className="pl-8 space-y-2">
-              <div className="flex gap-2">
-                <input type="date" value={holidayInput} onChange={e => setHolidayInput(e.target.value)}
-                  className="flex-1 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm font-mono text-slate-800 transition-all" />
-                <button onClick={addHoliday}
-                  className="px-4 py-2 bg-[#1B2D5B] hover:bg-[#142247] text-white rounded-lg text-xs font-bold uppercase tracking-wider transition-all cursor-pointer">
-                  Add
-                </button>
+              <div className="flex flex-col gap-2">
+                <div className="flex gap-2 items-center">
+                  <span className="text-xs font-semibold text-slate-500 w-12">Start:</span>
+                  <input type="date" value={holidayStart} onChange={e => setHolidayStart(e.target.value)}
+                    className="flex-1 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm font-mono text-slate-800 transition-all" />
+                </div>
+                <div className="flex gap-2 items-center">
+                  <span className="text-xs font-semibold text-slate-500 w-12">End:</span>
+                  <input type="date" value={holidayEnd} onChange={e => setHolidayEnd(e.target.value)}
+                    className="flex-1 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm font-mono text-slate-800 transition-all" />
+                  <button onClick={addHoliday}
+                    className="px-4 py-2 bg-[#1B2D5B] hover:bg-[#142247] text-white rounded-lg text-xs font-bold uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap">
+                    Add Range
+                  </button>
+                </div>
               </div>
               {form.manualHolidays.length > 0 ? (
                 <div className="space-y-1 max-h-32 overflow-y-auto">
@@ -523,6 +551,31 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') handleScan(scanValue);
   };
+
+  // Auto-scan when typing
+  useEffect(() => {
+    const val = scanValue.trim().toUpperCase();
+    if (!val) return;
+
+    const isValid = context === 'student' 
+      ? students.some(s => s.id === val) 
+      : staff.some(s => s.id === val);
+      
+    const hasLongerMatches = context === 'student'
+      ? students.some(s => s.id.startsWith(val) && s.id !== val)
+      : staff.some(s => s.id.startsWith(val) && s.id !== val);
+
+    if (isValid && !hasLongerMatches) {
+      // Perfect match, no ambiguity, submit quickly
+      const timer = setTimeout(() => handleScan(val), 200);
+      return () => clearTimeout(timer);
+    } else if (isValid && hasLongerMatches) {
+      // Match found, but could be a prefix of another ID, wait longer
+      const timer = setTimeout(() => handleScan(val), 1200);
+      return () => clearTimeout(timer);
+    }
+    // If not a valid ID yet, wait for user to finish typing or press Enter.
+  }, [scanValue, handleScan, context, students, staff]);
 
   const handleContextSwitch = (ctx: Context) => {
     setContext(ctx);
