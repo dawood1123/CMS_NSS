@@ -44,6 +44,7 @@ import {
 import { Student, FeePayment, Staff } from './types';
 import { ALL_MONTHS, INITIAL_STUDENTS, INITIAL_ALL_PAYMENTS } from './data';
 import AttendanceModule from './AttendanceModule';
+import AttendanceReportModule from './AttendanceReportModule';
 import { collection, onSnapshot, doc, writeBatch } from 'firebase/firestore';
 import {
   db,
@@ -175,7 +176,7 @@ export default function App() {
   const [students, setStudents] = useState<Student[]>(INITIAL_STUDENTS);
   const [payments, setPayments] = useState<FeePayment[]>(INITIAL_ALL_PAYMENTS);
   const [staff, setStaff] = useState<Staff[]>([]);
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'fee_submission' | 'student_list' | 'new_admission' | 'staff_list' | 'add_staff' | 'attendance'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'fee_submission' | 'student_list' | 'new_admission' | 'staff_list' | 'add_staff' | 'attendance' | 'attendance_report'>('dashboard');
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [currentDashboardDate, setCurrentDashboardDate] = useState<string>(getTodayDateString());
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -1951,6 +1952,23 @@ export default function App() {
               <span>Attendance</span>
             </button>
 
+            <button
+              id="nav-btn-attendance-report"
+              onClick={() => {
+                setActiveTab('attendance_report');
+                setSelectedStaffDetailId(null);
+                setSelectedStudentDetailId(null);
+                setIsMobileSidebarOpen(false);
+              }}
+              className={`w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-full text-[11px] font-semibold uppercase tracking-wider transition-all duration-150 ${activeTab === 'attendance_report'
+                ? 'bg-white text-[#1B2D5B] shadow-sm'
+                : 'text-white/80 hover:bg-white/10 hover:text-white'
+                }`}
+            >
+              <FileSpreadsheet className="w-4 h-4 shrink-0" />
+              <span>Attendance Report</span>
+            </button>
+
             {currentUser?.role === 'super_admin' && (
               <button
                 id="nav-btn-admission"
@@ -2063,7 +2081,9 @@ export default function App() {
                             ? 'Staff Registration Form'
                             : activeTab === 'attendance'
                               ? 'Attendance Management'
-                              : 'New Admission Form'}
+                              : activeTab === 'attendance_report'
+                                ? 'Attendance Report'
+                                : 'New Admission Form'}
             </h2>
           </div>
 
@@ -4235,6 +4255,18 @@ export default function App() {
               className="max-w-7xl mx-auto"
             >
               <AttendanceModule students={students} staff={staff} />
+            </motion.div>
+          ) : activeTab === 'attendance_report' ? (
+            /* =========================================================
+               WINDOW B — ATTENDANCE REPORT MODULE
+               ========================================================= */
+            <motion.div
+              id="window-attendance-report"
+              initial={{ opacity: 0, y: 15 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="max-w-7xl mx-auto"
+            >
+              <AttendanceReportModule students={students} staff={staff} />
             </motion.div>
           ) : (
             /* =========================================================
