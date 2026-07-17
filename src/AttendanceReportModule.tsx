@@ -85,13 +85,17 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
     
     if (isSunday || isManualHoliday) return 'H';
 
+    const checkDate = new Date(year, month, day);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    // If future date, always empty
+    if (checkDate > today) return '';
+
     const dayRecords = records[dateStr];
-    if (!dayRecords) {
-      // If past date, absent. If future date, empty.
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const checkDate = new Date(year, month, day);
-      if (checkDate < today) return 'A';
+    
+    // If no one took attendance that day, don't punish students with 'Absent'
+    if (!dayRecords || Object.keys(dayRecords).length === 0) {
       return '';
     }
 
@@ -102,12 +106,13 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
       if (record.status === 'LATE') return 'L';
     }
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const checkDate = new Date(year, month, day);
-    if (checkDate < today) return 'A';
+    // If checkDate is today, and they haven't scanned yet, leave it empty.
+    // (They are only 'Absent' after the day is over)
+    if (checkDate.getTime() === today.getTime()) {
+      return '';
+    }
     
-    return '';
+    return 'A';
   };
 
   const filteredPeople = useMemo(() => {
@@ -143,7 +148,7 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
     });
   }, [filteredPeople, daysArray, monthData, context, records, settings]);
 
-  // Aggregated totals
+  // Aggregated totals (Average per student to make numbers readable and match total days)
   const totals = useMemo(() => {
     let p = 0, l = 0, a = 0, h = 0;
     reportData.forEach(r => {
@@ -152,7 +157,14 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
       a += r.summary.a;
       h += r.summary.h;
     });
-    return { p, l, a, h, totalDays: monthData.daysCount };
+    const count = reportData.length || 1;
+    return { 
+      p: Math.round(p / count), 
+      l: Math.round(l / count), 
+      a: Math.round(a / count), 
+      h: Math.round(h / count), 
+      totalDays: monthData.daysCount 
+    };
   }, [reportData, monthData.daysCount]);
 
   const currentTimeStr = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
@@ -320,10 +332,6 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
         </div>
         <div className="flex items-center gap-6">
           <div className="flex items-center gap-2 text-slate-700"><Calendar className="w-4 h-4 text-slate-400" /><span className="text-sm font-semibold">Total Days: <span className="font-bold">{totals.totalDays}</span></span></div>
-          <div className="text-sm font-semibold text-emerald-600">Present: <span className="font-bold">{totals.p}</span></div>
-          <div className="text-sm font-semibold text-amber-600">Late: <span className="font-bold">{totals.l}</span></div>
-          <div className="text-sm font-semibold text-rose-600">Absent: <span className="font-bold">{totals.a}</span></div>
-          <div className="text-sm font-semibold text-slate-600">Holiday: <span className="font-bold">{totals.h}</span></div>
         </div>
       </div>
 
