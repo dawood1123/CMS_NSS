@@ -346,6 +346,8 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
   const qrCodeRef = useRef<Html5Qrcode | null>(null);
   const lastScannedIdRef = useRef<string | null>(null);
   const lastScanTimeRef = useRef<number>(0);
+  // Synchronous buffer for global keydown listener — accumulates scanner chars without React re-render timing issues
+  const scanBufferRef = useRef('');
 
   // Live clock
   useEffect(() => {
@@ -382,7 +384,8 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
     if (!id) return;
 
     setScanValue('');
-    setTimeout(() => inputRef.current?.focus(), 50);
+    // Also clear the synchronous buffer used by global listener
+    scanBufferRef.current = '';
 
     if (holiday) {
       setLastScanned({ id, name: 'Holiday', extraInfo: '', time: formatTime(new Date()), date: today, status: 'HOLIDAY', initials: '' });
@@ -439,7 +442,7 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
     } else {
       setLast5Teacher(prev => [newRecord, ...prev].slice(0, 5));
     }
-  }, [holiday, isClosed, records, context, today, windowStatus]);
+  }, [holiday, isClosed, records, context, today, windowStatus, students, staff]);
 
   // Camera scanner manager with speed optimizations (30 FPS, QR formats only, larger box)
   useEffect(() => {
@@ -547,6 +550,102 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
       setTimeout(() => inputRef.current?.focus(), 100);
     }
   }, [isCameraActive]);
+
+  // Refs to always have latest values inside global listeners (avoids stale closures)
+  const handleScanRef = useRef(handleScan);
+  const contextRef = useRef(context);
+  const studentsRef = useRef(students);
+  const staffRef = useRef(staff);
+
+  useEffect(() => { handleScanRef.current = handleScan; }, [handleScan]);
+  useEffect(() => { contextRef.current = context; }, [context]);
+  useEffect(() => { studentsRef.current = students; }, [students]);
+  useEffect(() => { staffRef.current = staff; }, [staff]);
+
+  // Global keydown listener — works even when scan input has no focus
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      // Skip if camera is on, holiday, window closed, or settings open
+      if (isCameraActive || holiday || isClosed || showSettings) return;
+
+      const active = document.activeElement;
+      const isInputActive = active && (
+        active.tagName === 'INPUT' ||
+        active.tagName === 'TEXTAREA' ||
+        (active as HTMLElement).isContentEditable
+      );
+
+      // If our scan input is focused, let it handle naturally via onChange/onKeyDown
+      if (active?.id === 'attendance-scan-input') return;
+
+      // If a different input is focused, don't hijack it
+      if (isInputActive) return;
+
+      // Ignore modifier combos
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      // Enter key → fire scan with whatever is in the synchronous buffer
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const val = scanBufferRef.current.trim().toUpperCase();
+        if (val) {
+          handleScanRef.current(val);
+          scanBufferRef.current = '';
+          setScanValue('');
+        }
+        return;
+      }
+
+      // Single printable character → append to synchronous buffer AND React state (for UI display)
+      if (e.key.length === 1) {
+        const char = e.key.toUpperCase();
+        if (/^[A-Z0-9-]$/.test(char)) {
+          e.preventDefault();
+
+          const ctx = contextRef.current;
+          const stuList = studentsRef.current;
+          const stfList = staffRef.current;
+          const limit = ctx === 'student' ? 12 : 7;
+          const current = scanBufferRef.current;
+
+          // If buffer already has a valid ID, block further input
+          const isCurrentValid = ctx === 'student'
+            ? stuList.some(s => s.id === current)
+            : stfList.some(s => s.id === current);
+
+          if (isCurrentValid) return;
+
+          const next = (current + char).slice(0, limit);
+          scanBufferRef.current = next;
+          setScanValue(next); // mirrors to UI + triggers auto-scan effect
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleGlobalKeyDown);
+    };
+  // Only re-register when these flags change — refs handle live values
+  }, [isCameraActive, holiday, isClosed, showSettings]);
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const newVal = e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '');
+    const limit = context === 'student' ? 12 : 7;
+    const sanitizedVal = newVal.slice(0, limit);
+
+    // If previous value was already a valid complete ID, don't allow changing it to a longer value
+    const prevVal = scanValue;
+    const isPrevValid = context === 'student'
+      ? students.some(s => s.id === prevVal)
+      : staff.some(s => s.id === prevVal);
+
+    if (isPrevValid && sanitizedVal.length > prevVal.length) {
+      return;
+    }
+
+    setScanValue(sanitizedVal);
+  };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') handleScan(scanValue);
@@ -829,9 +928,16 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
                     id="attendance-scan-input"
                     type="text"
                     value={scanValue}
-                    onChange={e => setScanValue(e.target.value.toUpperCase())}
+                    onChange={handleInputChange}
                     onKeyDown={handleKeyDown}
+                    onBlur={() => {
+                      // Auto-refocus so scanner always works even if user clicks elsewhere on the page
+                      if (!holiday && !isClosed && !isCameraActive && !showSettings) {
+                        setTimeout(() => inputRef.current?.focus(), 10);
+                      }
+                    }}
                     disabled={holiday || isClosed}
+                    maxLength={context === 'student' ? 12 : 7}
                     placeholder={
                       holiday ? 'Scanning disabled (Holiday)' :
                       isClosed ? 'Window closed' :
