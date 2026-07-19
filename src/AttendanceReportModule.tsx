@@ -30,8 +30,9 @@ const getDayOfWeek = (year: number, month: number, day: number) => {
   return days[new Date(year, month, day).getDay()];
 };
 
-const getMonthData = (year: number, month: number) => {
-  const d = new Date(year, month, 1);
+const getMonthData = (offset: number) => {
+  const d = new Date();
+  d.setMonth(d.getMonth() + offset);
   return {
     year: d.getFullYear(),
     month: d.getMonth(), // 0-11
@@ -40,12 +41,9 @@ const getMonthData = (year: number, month: number) => {
   };
 };
 
-const ALL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-
 export default function AttendanceReportModule({ students, staff }: AttendanceReportModuleProps) {
   const [context, setContext] = useState<Context>('student');
-  const [selectedMonth, setSelectedMonth] = useState<number>(new Date().getMonth());
-  const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
+  const [monthOffset, setMonthOffset] = useState<number>(0);
   const [selectedClassFilter, setSelectedClassFilter] = useState<string>('All Classes');
 
   const classGrades = ['New Nursery', 'Red Nursery', 'Prep Yellow', 'Prep Pink', 'Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8'];
@@ -57,8 +55,21 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
     }
   }, [context, selectedClassFilter]);
 
-  const monthData = useMemo(() => getMonthData(selectedYear, selectedMonth), [selectedYear, selectedMonth]);
+  const monthData = useMemo(() => getMonthData(monthOffset), [monthOffset]);
   const daysArray = useMemo(() => Array.from({ length: monthData.daysCount }, (_, i) => i + 1), [monthData.daysCount]);
+
+  const monthOptions = useMemo(() => {
+    return Array.from({ length: 12 }, (_, i) => {
+      const d = new Date();
+      d.setMonth(d.getMonth() - i);
+      const isCurrent = i === 0;
+      const isLast = i === 1;
+      let label = `${d.toLocaleDateString('en-US', { month: 'long' })} ${d.getFullYear()}`;
+      if (isCurrent) label += ' (Current Month)';
+      if (isLast) label += ' (Last Month)';
+      return { value: -i, label };
+    });
+  }, []);
 
   // Load records
   const [records, setRecords] = useState<Record<string, any>>({});
@@ -68,7 +79,7 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
     try {
       const rawRecords = localStorage.getItem(RECORDS_KEY);
       if (rawRecords) setRecords(JSON.parse(rawRecords));
-      
+
       const rawSettings = localStorage.getItem(SETTINGS_KEY);
       if (rawSettings) setSettings(JSON.parse(rawSettings));
     } catch {
@@ -78,11 +89,11 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
 
   const getRecordForPersonDay = (id: string, year: number, month: number, day: number) => {
     const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    
+
     // Check if it's a holiday (Sunday or manual)
     const isSunday = new Date(year, month, day).getDay() === 0;
     const isManualHoliday = settings?.manualHolidays?.includes(dateStr);
-    
+
     if (isSunday || isManualHoliday) return 'H';
 
     const checkDate = new Date(year, month, day);
@@ -93,7 +104,7 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
     if (checkDate > today) return '';
 
     const dayRecords = records[dateStr];
-    
+
     // If no one took attendance that day, don't punish students with 'Absent'
     if (!dayRecords || Object.keys(dayRecords).length === 0) {
       return '';
@@ -111,7 +122,7 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
     if (checkDate.getTime() === today.getTime()) {
       return '';
     }
-    
+
     return 'A';
   };
 
@@ -158,16 +169,56 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
       h += r.summary.h;
     });
     const count = reportData.length || 1;
-    return { 
-      p: Math.round(p / count), 
-      l: Math.round(l / count), 
-      a: Math.round(a / count), 
-      h: Math.round(h / count), 
-      totalDays: monthData.daysCount 
+    return {
+      p: Math.round(p / count),
+      l: Math.round(l / count),
+      a: Math.round(a / count),
+      h: Math.round(h / count),
+      totalDays: monthData.daysCount
     };
   }, [reportData, monthData.daysCount]);
 
   const currentTimeStr = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+
+  const handleExportCSV = () => {
+    if (reportData.length === 0) return;
+
+    let csvContent = "data:text/csv;charset=utf-8,";
+
+    // Header
+    const headers = [
+      "No",
+      context === 'student' ? "Student Name" : "Teacher Name",
+      "ID",
+      ...daysArray.map(d => d.toString()),
+      "P", "L", "A", "H", "%"
+    ];
+    csvContent += headers.join(",") + "\n";
+
+    // Data rows
+    reportData.forEach((row) => {
+      const rowData = [
+        row.index,
+        `"${row.name}"`,
+        `"${row.id}"`,
+        ...row.days.map(d => d || '-'),
+        row.summary.p,
+        row.summary.l,
+        row.summary.a,
+        row.summary.h,
+        `${row.summary.percentage}%`
+      ];
+      csvContent += rowData.join(",") + "\n";
+    });
+
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", `Attendance_Report_${monthData.monthName}_${monthData.year}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
 
   return (
     <div className="space-y-6">
@@ -201,11 +252,10 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
           <button
             key={ctx}
             onClick={() => setContext(ctx)}
-            className={`flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-sm transition-all shadow-sm cursor-pointer ${
-              context === ctx
+            className={`flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-sm transition-all shadow-sm cursor-pointer ${context === ctx
                 ? 'bg-[#1B2D5B] text-white'
                 : 'bg-white text-slate-500 hover:bg-slate-50 border border-slate-200'
-            }`}
+              }`}
           >
             {ctx === 'student' ? <GraduationCap className="w-5 h-5" /> : <User className="w-5 h-5" />}
             {ctx === 'student' ? 'Student Report' : 'Teacher Report'}
@@ -215,75 +265,48 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
 
       {/* Filters Row */}
       <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 flex flex-wrap gap-6 items-end">
-        <div className="flex-1 min-w-[150px]">
+        <div className="flex-1 min-w-[240px]">
           <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">Select Month</label>
           <div className="relative">
-            <select
-              value={selectedMonth}
-              onChange={(e) => setSelectedMonth(Number(e.target.value))}
-              className="w-full appearance-none bg-white border border-slate-200 text-slate-700 py-2.5 pl-4 pr-10 rounded-xl font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
-            >
-              {ALL_MONTHS.map((m, idx) => (
-                <option key={m} value={idx}>{m} {idx === new Date().getMonth() && selectedYear === new Date().getFullYear() ? '(Current)' : ''}</option>
-              ))}
-            </select>
-            <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-slate-500">
-              <svg className="fill-current h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path d="M9.293 12.95l.707.707L15.657 8l-1.414-1.414L10 10.828 5.757 6.586 4.343 8z"/></svg>
+            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4">
+              <Calendar className="h-4 w-4 text-slate-400" />
             </div>
-          </div>
-        </div>
-
-        <div className="flex-1 min-w-[120px]">
-          <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">Year</label>
-          <div className="relative">
             <select
-              value={selectedYear}
-              onChange={(e) => setSelectedYear(Number(e.target.value))}
-              className="w-full appearance-none bg-white border border-slate-200 text-slate-700 py-2.5 pl-4 pr-10 rounded-xl font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+              value={monthOffset}
+              onChange={(e) => setMonthOffset(Number(e.target.value))}
+              className="w-full appearance-none bg-white border border-slate-200 text-slate-700 py-2.5 pl-11 pr-10 rounded-xl font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-[#1B2D5B] cursor-pointer shadow-sm"
             >
-              {[new Date().getFullYear() - 1, new Date().getFullYear(), new Date().getFullYear() + 1].map(y => (
-                <option key={y} value={y}>{y}</option>
+              {monthOptions.map(opt => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
               ))}
             </select>
-            <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-slate-500">
-              <svg className="fill-current h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path d="M9.293 12.95l.707.707L15.657 8l-1.414-1.414L10 10.828 5.757 6.586 4.343 8z"/></svg>
+            <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-4 text-slate-500">
+              <svg className="fill-current h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path d="M9.293 12.95l.707.707L15.657 8l-1.414-1.414L10 10.828 5.757 6.586 4.343 8z" /></svg>
             </div>
           </div>
         </div>
 
         <div>
           <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">Or View</label>
-          <div className="flex bg-slate-100 rounded-xl p-1">
+          <div className="flex bg-white border border-slate-200 rounded-lg overflow-hidden shadow-sm h-[42px]">
             <button
-              onClick={() => {
-                const d = new Date();
-                d.setMonth(d.getMonth() - 1);
-                setSelectedMonth(d.getMonth());
-                setSelectedYear(d.getFullYear());
-              }}
-              className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition-all cursor-pointer ${
-                selectedMonth === new Date(new Date().setMonth(new Date().getMonth() - 1)).getMonth() && selectedYear === new Date(new Date().setMonth(new Date().getMonth() - 1)).getFullYear() 
-                  ? 'bg-white text-[#1B2D5B] shadow-sm' : 'text-slate-500 hover:text-slate-700'
-              }`}
+              onClick={() => setMonthOffset(-1)}
+              className={`px-6 text-sm font-semibold transition-all cursor-pointer ${monthOffset === -1 ? 'bg-[#1B2D5B] text-white' : 'text-slate-500 hover:bg-slate-50'
+                }`}
             >
               Last Month
             </button>
             <button
-              onClick={() => {
-                setSelectedMonth(new Date().getMonth());
-                setSelectedYear(new Date().getFullYear());
-              }}
-              className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition-all cursor-pointer ${
-                selectedMonth === new Date().getMonth() && selectedYear === new Date().getFullYear() 
-                  ? 'bg-[#1B2D5B] text-white shadow-sm' : 'text-slate-500 hover:text-slate-700'
-              }`}
+              onClick={() => setMonthOffset(0)}
+              className={`px-6 text-sm font-semibold transition-all cursor-pointer border-l border-slate-200 ${monthOffset === 0 ? 'bg-[#1B2D5B] text-white border-[#1B2D5B]' : 'text-slate-500 hover:bg-slate-50'
+                }`}
             >
               Current Month
             </button>
           </div>
         </div>
 
-        <button className="flex items-center gap-2 bg-[#1B2D5B] hover:bg-[#142247] text-white px-5 py-2.5 rounded-xl font-bold text-sm transition-all shadow-sm cursor-pointer ml-auto">
+        <button onClick={handleExportCSV} className="flex items-center gap-2 bg-[#1B2D5B] hover:bg-[#142247] text-white px-5 py-2.5 rounded-xl font-bold text-sm transition-all shadow-sm cursor-pointer ml-auto">
           <Download className="w-4 h-4" />
           Export
         </button>
@@ -296,11 +319,10 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
           <div className="flex flex-wrap gap-2">
             <button
               onClick={() => setSelectedClassFilter('All Classes')}
-              className={`px-5 py-2 rounded-xl text-sm font-semibold transition-all border cursor-pointer ${
-                selectedClassFilter === 'All Classes'
+              className={`px-5 py-2 rounded-xl text-sm font-semibold transition-all border cursor-pointer ${selectedClassFilter === 'All Classes'
                   ? 'bg-[#1B2D5B] text-white border-[#1B2D5B]'
                   : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
-              }`}
+                }`}
             >
               All Classes
             </button>
@@ -308,11 +330,10 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
               <button
                 key={g}
                 onClick={() => setSelectedClassFilter(g)}
-                className={`px-5 py-2 rounded-xl text-sm font-semibold transition-all border cursor-pointer ${
-                  selectedClassFilter === g
+                className={`px-5 py-2 rounded-xl text-sm font-semibold transition-all border cursor-pointer ${selectedClassFilter === g
                     ? 'bg-[#1B2D5B] text-white border-[#1B2D5B]'
                     : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
-                }`}
+                  }`}
               >
                 {g}
               </button>
@@ -368,12 +389,11 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
                 {row.days.map((status, idx) => (
                   <td key={idx} className="py-3 px-1 text-center">
                     {status && (
-                      <span className={`inline-flex items-center justify-center w-6 h-6 rounded text-[11px] font-bold ${
-                        status === 'P' ? 'bg-emerald-50 text-emerald-600 border border-emerald-100' :
-                        status === 'L' ? 'bg-amber-50 text-amber-600 border border-amber-100' :
-                        status === 'A' ? 'bg-rose-50 text-rose-600 border border-rose-100' :
-                        'bg-slate-50 text-slate-400 border border-slate-100'
-                      }`}>
+                      <span className={`inline-flex items-center justify-center w-6 h-6 rounded text-[11px] font-bold ${status === 'P' ? 'bg-emerald-50 text-emerald-600 border border-emerald-100' :
+                          status === 'L' ? 'bg-amber-50 text-amber-600 border border-amber-100' :
+                            status === 'A' ? 'bg-rose-50 text-rose-600 border border-rose-100' :
+                              'bg-slate-50 text-slate-400 border border-slate-100'
+                        }`}>
                         {status}
                       </span>
                     )}
