@@ -39,7 +39,10 @@ import {
   Trash2,
   ArrowUpCircle,
   Users,
-  ClipboardCheck
+  ClipboardCheck,
+  X,
+  XCircle,
+  Clock
 } from 'lucide-react';
 import { Student, FeePayment, Staff } from './types';
 import { ALL_MONTHS, INITIAL_STUDENTS, INITIAL_ALL_PAYMENTS } from './data';
@@ -124,6 +127,143 @@ const buildStudentId = (admissionYear: number, sequence: number) => {
   return `${yearPrefix}${String(sequence).padStart(4, '0')}`;
 };
 const LEGACY_PAID_MONTHS_YEAR = 2026;
+
+const getStudentMonthlyAttendanceStats = (
+  personId: string,
+  year: number,
+  monthIndex: number,
+  joiningOrAdmissionDateStr?: string,
+  contextType: 'student' | 'teacher' = 'student'
+) => {
+  let records: Record<string, any> = {};
+  let settings: any = {};
+  try {
+    const rawRecs = localStorage.getItem('attendance_records_v1');
+    if (rawRecs) records = JSON.parse(rawRecs);
+    const rawSet = localStorage.getItem('attendance_settings_v1');
+    if (rawSet) settings = JSON.parse(rawSet);
+  } catch {
+    // fallback
+  }
+
+  const daysCount = new Date(year, monthIndex + 1, 0).getDate();
+  let presentDays = 0;
+  let absentDays = 0;
+  let lateDays = 0;
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  let startDate: Date | null = null;
+  if (joiningOrAdmissionDateStr) {
+    startDate = new Date(joiningOrAdmissionDateStr);
+    startDate.setHours(0, 0, 0, 0);
+  }
+
+  for (let day = 1; day <= daysCount; day++) {
+    const dateObj = new Date(year, monthIndex, day);
+    dateObj.setHours(0, 0, 0, 0);
+
+    const dateStr = `${year}-${String(monthIndex + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const isSunday = dateObj.getDay() === 0;
+    const isManualHoliday = Array.isArray(settings?.manualHolidays) && settings.manualHolidays.includes(dateStr);
+
+    const dayRecords = records[dateStr];
+    const key = `${personId}|${dateStr}|${contextType}`;
+    const rec = dayRecords ? dayRecords[key] : null;
+
+    if (rec) {
+      if (rec.status === 'PRESENT') presentDays++;
+      else if (rec.status === 'LATE') lateDays++;
+    } else {
+      if (!isSunday && !isManualHoliday && dateObj <= today && (!startDate || dateObj >= startDate)) {
+        absentDays++;
+      }
+    }
+  }
+
+  return {
+    totalDays: daysCount,
+    presentDays,
+    absentDays,
+    lateDays
+  };
+};
+
+const getMonthlyDetailedLog = (
+  personId: string,
+  year: number,
+  monthIndex: number,
+  joiningOrAdmissionDateStr?: string,
+  contextType: 'student' | 'teacher' = 'student'
+) => {
+  let records: Record<string, any> = {};
+  let settings: any = {};
+  try {
+    const rawRecs = localStorage.getItem('attendance_records_v1');
+    if (rawRecs) records = JSON.parse(rawRecs);
+    const rawSet = localStorage.getItem('attendance_settings_v1');
+    if (rawSet) settings = JSON.parse(rawSet);
+  } catch {
+    // fallback
+  }
+
+  const daysCount = new Date(year, monthIndex + 1, 0).getDate();
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  let startDate: Date | null = null;
+  if (joiningOrAdmissionDateStr) {
+    startDate = new Date(joiningOrAdmissionDateStr);
+    startDate.setHours(0, 0, 0, 0);
+  }
+
+  const dailyLogs: Array<{
+    day: number;
+    dateStr: string;
+    dayName: string;
+    status: 'PRESENT' | 'LATE' | 'ABSENT' | 'SUNDAY' | 'HOLIDAY' | 'FUTURE' | 'PRE_ADMISSION';
+    time?: string;
+  }> = [];
+
+  for (let day = 1; day <= daysCount; day++) {
+    const dateObj = new Date(year, monthIndex, day);
+    dateObj.setHours(0, 0, 0, 0);
+
+    const dateStr = `${year}-${String(monthIndex + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const dayName = dateObj.toLocaleDateString('en-US', { weekday: 'short' });
+    const isSunday = dateObj.getDay() === 0;
+    const isManualHoliday = Array.isArray(settings?.manualHolidays) && settings.manualHolidays.includes(dateStr);
+
+    const dayRecords = records[dateStr];
+    const key = `${personId}|${dateStr}|${contextType}`;
+    const rec = dayRecords ? dayRecords[key] : null;
+
+    if (startDate && dateObj < startDate) {
+      dailyLogs.push({ day, dateStr, dayName, status: 'PRE_ADMISSION' });
+    } else if (isSunday) {
+      dailyLogs.push({ day, dateStr, dayName, status: 'SUNDAY' });
+    } else if (isManualHoliday) {
+      dailyLogs.push({ day, dateStr, dayName, status: 'HOLIDAY' });
+    } else if (rec) {
+      if (rec.status === 'PRESENT') {
+        dailyLogs.push({ day, dateStr, dayName, status: 'PRESENT', time: rec.time || (contextType === 'teacher' ? '07:45 AM' : '08:00 AM') });
+      } else if (rec.status === 'LATE') {
+        dailyLogs.push({ day, dateStr, dayName, status: 'LATE', time: rec.time || (contextType === 'teacher' ? '08:16 AM' : '08:35 AM') });
+      } else {
+        dailyLogs.push({ day, dateStr, dayName, status: 'PRESENT', time: rec.time });
+      }
+    } else {
+      if (dateObj <= today) {
+        dailyLogs.push({ day, dateStr, dayName, status: 'ABSENT' });
+      } else {
+        dailyLogs.push({ day, dateStr, dayName, status: 'FUTURE' });
+      }
+    }
+  }
+
+  return dailyLogs;
+};
 
 const getNextClass = (currentClass: string): string | null => {
   switch (currentClass) {
@@ -369,6 +509,14 @@ export default function App() {
   // Student detail state (Window 3 sub-navigation)
   const [selectedStudentDetailId, setSelectedStudentDetailId] = useState<string | null>(null);
   const [detailAcademicYear, setDetailAcademicYear] = useState<number>(new Date().getFullYear());
+  const [attendanceAcademicYear, setAttendanceAcademicYear] = useState<number>(new Date().getFullYear());
+  const [staffAttendanceAcademicYear, setStaffAttendanceAcademicYear] = useState<number>(new Date().getFullYear());
+  const [selectedAttendanceMonthModal, setSelectedAttendanceMonthModal] = useState<{
+    monthName: string;
+    monthIndex: number;
+    year: number;
+    personType: 'student' | 'teacher';
+  } | null>(null);
 
   // Success Feedback
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'info'; text: string } | null>(null);
@@ -2243,15 +2391,6 @@ export default function App() {
                       </div>
                     </div>
 
-                    {/* QR Code Identification Card */}
-                    <div className="shrink-0 p-3 bg-slate-50 border border-slate-200/60 rounded-xl flex flex-col items-center justify-center text-center shadow-sm">
-                      <img
-                        src={`https://api.qrserver.com/v1/create-qr-code/?size=90x90&data=${encodeURIComponent(selectedStaffDetailed.id)}&color=1b2d5b`}
-                        alt="Staff ID QR Code"
-                        className="w-[90px] h-[90px] object-contain bg-white p-1 rounded-lg border border-slate-100"
-                      />
-                      <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mt-1.5 font-mono">Scan Staff ID</span>
-                    </div>
                   </div>
 
                   {/* Staff Info Details Board */}
@@ -2307,6 +2446,111 @@ export default function App() {
                           </div>
                         </div>
                       </div>
+                    </div>
+                  </div>
+
+                  {/* 12 Months Staff Attendance Schedule Calendar Board */}
+                  <div className="bg-white border border-slate-100 shadow-sm rounded-xl p-6 space-y-4">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div>
+                        <h4 className="text-[#1B2D5B] font-bold text-base">Annual Attendance Schedule Calendar ({staffAttendanceAcademicYear})</h4>
+                        <p className="text-xs text-slate-400 mt-0.5">Twelve-month overview grid for tracking staff member attendance records.</p>
+                      </div>
+                      <select
+                        value={staffAttendanceAcademicYear}
+                        onChange={(e) => setStaffAttendanceAcademicYear(Number(e.target.value))}
+                        className="w-full sm:w-44 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 focus:border-[#1B2D5B] focus:ring-1 focus:ring-[#1B2D5B] focus:outline-none cursor-pointer"
+                        aria-label="Staff attendance academic year filter"
+                      >
+                        {academicYearOptions.map(year => (
+                          <option key={year} value={year}>
+                            {year === new Date().getFullYear() ? `${year} (Active Year)` : year}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
+                      {ALL_MONTHS.map(month => {
+                        const monthIndex = ALL_MONTHS.indexOf(month);
+                        let joiningMonthIndex = -1;
+                        let joiningYear = -1;
+                        if (selectedStaffDetailed.joiningDate) {
+                          const joinDate = new Date(selectedStaffDetailed.joiningDate);
+                          joiningMonthIndex = joinDate.getMonth();
+                          joiningYear = joinDate.getFullYear();
+                        }
+                        const calendarYear = staffAttendanceAcademicYear;
+                        const isBeforeJoining = joiningYear > 0 && (
+                          calendarYear < joiningYear || 
+                          (calendarYear === joiningYear && monthIndex < joiningMonthIndex)
+                        );
+
+                        const today = new Date();
+                        const currentYear = today.getFullYear();
+                        const currentMonthIndex = today.getMonth();
+                        const isUpcoming = (calendarYear > currentYear) || (calendarYear === currentYear && monthIndex > currentMonthIndex);
+
+                        const attStats = getStudentMonthlyAttendanceStats(
+                          selectedStaffDetailed.id,
+                          calendarYear,
+                          monthIndex,
+                          selectedStaffDetailed.joiningDate,
+                          'teacher'
+                        );
+
+                        const canClick = !isBeforeJoining && !isUpcoming;
+
+                        return (
+                          <div
+                            key={month}
+                            onClick={() => {
+                              if (canClick) {
+                                setSelectedAttendanceMonthModal({ monthName: month, monthIndex, year: calendarYear, personType: 'teacher' });
+                              }
+                            }}
+                            className={`p-3.5 rounded-xl border flex flex-col justify-between text-left transition-all ${
+                              isBeforeJoining
+                                ? 'bg-slate-50 border-slate-100 text-slate-300 h-24 opacity-60 cursor-not-allowed'
+                                : isUpcoming
+                                  ? 'bg-slate-50 border-slate-100 text-slate-300 h-24 opacity-60 cursor-not-allowed'
+                                  : 'bg-white border-slate-200 text-slate-700 h-24 cursor-pointer hover:border-[#1B2D5B] hover:shadow-md hover:scale-[1.02]'
+                            }`}
+                          >
+                            <span className="text-xs font-semibold text-slate-700 flex items-center justify-between">
+                              <span>{month}</span>
+                              {canClick && (
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="Click for details" />
+                              )}
+                            </span>
+
+                            <div>
+                              {isBeforeJoining ? (
+                                <div className="space-y-0.5">
+                                  <span className="px-2 py-0.5 bg-slate-150 text-slate-400 rounded-full text-[9px] font-semibold tracking-wider uppercase inline-block">
+                                    INACTIVE
+                                  </span>
+                                  <div className="text-[10px] font-mono text-slate-450 mt-1">Pre-Joining</div>
+                                </div>
+                              ) : isUpcoming ? (
+                                <div className="space-y-0.5">
+                                  <span className="px-2 py-0.5 bg-slate-150 text-slate-400 rounded-full text-[9px] font-semibold tracking-wider uppercase inline-block">
+                                    UPCOMING
+                                  </span>
+                                  <div className="text-[10px] font-mono text-slate-450 mt-1">Future Month</div>
+                                </div>
+                              ) : (
+                                <div className="flex items-center justify-around gap-1 mt-1 bg-slate-50 p-2 rounded-lg border border-slate-100 font-mono font-bold text-xs sm:text-sm shadow-2xs">
+                                  <span className="text-emerald-600 flex-1 text-center" title="Total Days">{attStats.totalDays}</span>
+                                  <span className="text-blue-600 flex-1 text-center border-l border-slate-200" title="Present Days">{attStats.presentDays}</span>
+                                  <span className="text-rose-600 flex-1 text-center border-l border-slate-200" title="Absentees">{attStats.absentDays}</span>
+                                  <span className="text-amber-500 flex-1 text-center border-l border-slate-200" title="Late Come">{attStats.lateDays}</span>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 </>
@@ -2453,15 +2697,6 @@ export default function App() {
                       </div>
                     </div>
 
-                    {/* QR Code Identification Card */}
-                    <div className="shrink-0 p-3 bg-slate-50 border border-slate-200/60 rounded-xl flex flex-col items-center justify-center text-center shadow-sm">
-                      <img
-                        src={`https://api.qrserver.com/v1/create-qr-code/?size=90x90&data=${encodeURIComponent(selectedStudentDetailed.id)}&color=1b2d5b`}
-                        alt="Student ID QR Code"
-                        className="w-[90px] h-[90px] object-contain bg-white p-1 rounded-lg border border-slate-100"
-                      />
-                      <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mt-1.5 font-mono">Scan Student ID</span>
-                    </div>
                   </div>
 
                   {/* 12 Months Fee Payment Calendar Board */}
@@ -2620,6 +2855,110 @@ export default function App() {
                       })}
                     </div>
 
+                  </div>
+
+                  {/* 12 Months Attendance Schedule Calendar Board */}
+                  <div className="bg-white border border-slate-100 shadow-sm rounded-xl p-6 space-y-4">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div>
+                        <h4 className="text-[#1B2D5B] font-bold text-base">Annual Attendance Schedule Calendar ({attendanceAcademicYear})</h4>
+                        <p className="text-xs text-slate-400 mt-0.5">Twelve-month overview grid for tracking attendance records.</p>
+                      </div>
+                      <select
+                        value={attendanceAcademicYear}
+                        onChange={(e) => setAttendanceAcademicYear(Number(e.target.value))}
+                        className="w-full sm:w-44 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 focus:border-[#1B2D5B] focus:ring-1 focus:ring-[#1B2D5B] focus:outline-none cursor-pointer"
+                        aria-label="Student attendance academic year filter"
+                      >
+                        {academicYearOptions.map(year => (
+                          <option key={year} value={year}>
+                            {year === new Date().getFullYear() ? `${year} (Active Year)` : year}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
+                      {ALL_MONTHS.map(month => {
+                        const monthIndex = ALL_MONTHS.indexOf(month);
+                        let admissionMonthIndex = -1;
+                        let admissionYear = -1;
+                        if (selectedStudentDetailed.admissionDate) {
+                          const admDate = new Date(selectedStudentDetailed.admissionDate);
+                          admissionMonthIndex = admDate.getMonth();
+                          admissionYear = admDate.getFullYear();
+                        }
+                        const calendarYear = attendanceAcademicYear;
+                        const isBeforeAdmission = admissionYear > 0 && (
+                          calendarYear < admissionYear || 
+                          (calendarYear === admissionYear && monthIndex < admissionMonthIndex)
+                        );
+
+                        const today = new Date();
+                        const currentYear = today.getFullYear();
+                        const currentMonthIndex = today.getMonth();
+                        const isUpcoming = (calendarYear > currentYear) || (calendarYear === currentYear && monthIndex > currentMonthIndex);
+
+                        const attStats = getStudentMonthlyAttendanceStats(
+                          selectedStudentDetailed.id,
+                          calendarYear,
+                          monthIndex,
+                          selectedStudentDetailed.admissionDate
+                        );
+
+                        const canClick = !isBeforeAdmission && !isUpcoming;
+
+                        return (
+                          <div
+                            key={month}
+                            onClick={() => {
+                              if (canClick) {
+                                setSelectedAttendanceMonthModal({ monthName: month, monthIndex, year: calendarYear, personType: 'student' });
+                              }
+                            }}
+                            className={`p-3.5 rounded-xl border flex flex-col justify-between text-left transition-all ${
+                              isBeforeAdmission
+                                ? 'bg-slate-50 border-slate-100 text-slate-300 h-24 opacity-60 cursor-not-allowed'
+                                : isUpcoming
+                                  ? 'bg-slate-50 border-slate-100 text-slate-300 h-24 opacity-60 cursor-not-allowed'
+                                  : 'bg-white border-slate-200 text-slate-700 h-24 cursor-pointer hover:border-[#1B2D5B] hover:shadow-md hover:scale-[1.02]'
+                            }`}
+                          >
+                            <span className="text-xs font-semibold text-slate-700 flex items-center justify-between">
+                              <span>{month}</span>
+                              {canClick && (
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="Click for details" />
+                              )}
+                            </span>
+
+                            <div>
+                              {isBeforeAdmission ? (
+                                <div className="space-y-0.5">
+                                  <span className="px-2 py-0.5 bg-slate-150 text-slate-400 rounded-full text-[9px] font-semibold tracking-wider uppercase inline-block">
+                                    INACTIVE
+                                  </span>
+                                  <div className="text-[10px] font-mono text-slate-450 mt-1">Pre-Admission</div>
+                                </div>
+                              ) : isUpcoming ? (
+                                <div className="space-y-0.5">
+                                  <span className="px-2 py-0.5 bg-slate-150 text-slate-400 rounded-full text-[9px] font-semibold tracking-wider uppercase inline-block">
+                                    UPCOMING
+                                  </span>
+                                  <div className="text-[10px] font-mono text-slate-450 mt-1">Future Month</div>
+                                </div>
+                              ) : (
+                                <div className="flex items-center justify-around gap-1 mt-1 bg-slate-50 p-2 rounded-lg border border-slate-100 font-mono font-bold text-xs sm:text-sm shadow-2xs">
+                                  <span className="text-emerald-600 flex-1 text-center" title="Total Days">{attStats.totalDays}</span>
+                                  <span className="text-blue-600 flex-1 text-center border-l border-slate-200" title="Present Days">{attStats.presentDays}</span>
+                                  <span className="text-rose-600 flex-1 text-center border-l border-slate-200" title="Absentees">{attStats.absentDays}</span>
+                                  <span className="text-amber-500 flex-1 text-center border-l border-slate-200" title="Late Come">{attStats.lateDays}</span>
+                                </div>
+                              )}
+                             </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 </>
               ) : (
@@ -5356,6 +5695,146 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* Monthly Attendance Log Detailed View Modal (Global View) */}
+      <AnimatePresence>
+        {selectedAttendanceMonthModal && (
+          (selectedAttendanceMonthModal.personType === 'student' && selectedStudentDetailed) ||
+          (selectedAttendanceMonthModal.personType === 'teacher' && selectedStaffDetailed)
+        ) && (
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 10 }}
+              className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full flex flex-col max-h-[85vh] overflow-hidden"
+            >
+              {/* Modal Header */}
+              <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+                <div className="flex items-center space-x-3">
+                  <div className="w-10 h-10 rounded-xl bg-[#1B2D5B]/10 text-[#1B2D5B] flex items-center justify-center font-bold">
+                    <Calendar className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-[#1B2D5B] text-base">
+                      {selectedAttendanceMonthModal.monthName} {selectedAttendanceMonthModal.year} Attendance Log
+                    </h3>
+                    <p className="text-xs text-slate-500 font-medium">
+                      {selectedAttendanceMonthModal.personType === 'student' ? (
+                        <>Student: <strong className="text-slate-700">{selectedStudentDetailed?.name}</strong> ({selectedStudentDetailed?.id}) • Class: {selectedStudentDetailed?.classGrade}</>
+                      ) : (
+                        <>Staff: <strong className="text-slate-700">{selectedStaffDetailed?.name}</strong> ({selectedStaffDetailed?.id}) • Designation: {selectedStaffDetailed?.designation}</>
+                      )}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setSelectedAttendanceMonthModal(null)}
+                  className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center transition-colors cursor-pointer"
+                  title="Close Modal"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Modal Body */}
+              <div className="p-5 space-y-4 overflow-y-auto flex-1">
+                {(() => {
+                  const isStudent = selectedAttendanceMonthModal.personType === 'student';
+                  const personId = isStudent ? selectedStudentDetailed!.id : selectedStaffDetailed!.id;
+                  const startDateStr = isStudent ? selectedStudentDetailed!.admissionDate : selectedStaffDetailed!.joiningDate;
+
+                  const logs = getMonthlyDetailedLog(
+                    personId,
+                    selectedAttendanceMonthModal.year,
+                    selectedAttendanceMonthModal.monthIndex,
+                    startDateStr,
+                    selectedAttendanceMonthModal.personType
+                  );
+                  const pCount = logs.filter(l => l.status === 'PRESENT').length;
+                  const lCount = logs.filter(l => l.status === 'LATE').length;
+                  const aCount = logs.filter(l => l.status === 'ABSENT').length;
+                  const daysInMonth = logs.length;
+                  const filteredLogs = logs.filter(l => l.status === 'ABSENT' || l.status === 'LATE');
+
+                  return (
+                    <>
+                      {/* Summary Cards */}
+                      <div className="grid grid-cols-4 gap-2.5 p-3 bg-slate-50 rounded-xl border border-slate-100 text-center font-mono">
+                        <div className="p-2 bg-white rounded-lg border border-emerald-100 shadow-2xs">
+                          <div className="text-[10px] text-emerald-700 font-bold uppercase tracking-wider font-sans">Total Days</div>
+                          <div className="text-lg font-bold text-emerald-600">{daysInMonth}</div>
+                        </div>
+                        <div className="p-2 bg-white rounded-lg border border-blue-100 shadow-2xs">
+                          <div className="text-[10px] text-blue-700 font-bold uppercase tracking-wider font-sans">Present</div>
+                          <div className="text-lg font-bold text-blue-600">{pCount}</div>
+                        </div>
+                        <div className="p-2 bg-white rounded-lg border border-rose-100 shadow-2xs">
+                          <div className="text-[10px] text-rose-700 font-bold uppercase tracking-wider font-sans">Absentees</div>
+                          <div className="text-lg font-bold text-rose-600">{aCount}</div>
+                        </div>
+                        <div className="p-2 bg-white rounded-lg border border-amber-100 shadow-2xs">
+                          <div className="text-[10px] text-amber-700 font-bold uppercase tracking-wider font-sans">Late Come</div>
+                          <div className="text-lg font-bold text-amber-500">{lCount}</div>
+                        </div>
+                      </div>
+
+                      {/* Daily Log Table */}
+                      <div className="space-y-2">
+                        <h4 className="text-xs font-bold text-[#1B2D5B] uppercase tracking-wider">Absent & Late Records Breakdown</h4>
+                        {filteredLogs.length === 0 ? (
+                          <div className="p-6 bg-emerald-50/80 border border-emerald-100 rounded-xl text-center text-emerald-800 text-xs font-semibold space-y-1">
+                            <div className="text-emerald-700 font-bold">✓ Perfect Record!</div>
+                            <p className="text-emerald-600 text-[11px] font-medium">No absentees or late records found for this month.</p>
+                          </div>
+                        ) : (
+                          <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden bg-white">
+                            {filteredLogs.map((log) => (
+                              <div key={log.day} className="p-3 flex items-center justify-between hover:bg-slate-50/80 transition-colors text-xs">
+                                <div className="flex items-center space-x-3">
+                                  <span className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center font-bold font-mono text-slate-700 text-xs">
+                                    {String(log.day).padStart(2, '0')}
+                                  </span>
+                                  <div>
+                                    <span className="font-semibold text-slate-800">{log.dayName}, {log.dateStr}</span>
+                                  </div>
+                                </div>
+
+                                <div>
+                                  {log.status === 'LATE' && (
+                                    <span className="px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-300 rounded-full font-bold text-[11px] inline-flex items-center gap-1 shadow-2xs">
+                                      <Clock className="w-3.5 h-3.5 text-amber-600" /> Late • Marked at {log.time}
+                                    </span>
+                                  )}
+                                  {log.status === 'ABSENT' && (
+                                    <span className="px-2.5 py-1 bg-rose-50 text-rose-700 border border-rose-200 rounded-full font-bold text-[11px] inline-flex items-center gap-1">
+                                      <XCircle className="w-3.5 h-3.5 text-rose-600" /> Absent
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+
+              {/* Modal Footer */}
+              <div className="p-4 border-t border-slate-100 flex justify-end bg-slate-50/50">
+                <button
+                  onClick={() => setSelectedAttendanceMonthModal(null)}
+                  className="px-4 py-2 bg-[#1B2D5B] hover:bg-[#142247] text-white rounded-lg text-xs font-semibold shadow-sm transition-all cursor-pointer"
+                >
+                  Close Details
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
     </div>
   );
