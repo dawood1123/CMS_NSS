@@ -40,18 +40,15 @@ import {
   ArrowUpCircle,
   Users,
   ClipboardCheck,
-attendance-feature
   UserCheck,
   UserX,
   Clock,
   Palmtree,
   TrendingUp,
-  TrendingDown
+  TrendingDown,
   X,
   XCircle,
-  Clo
-}de-react';
-import { Student, FeePayment, Staff } from './types';
+} from 'lucide-react';import { Student, FeePayment, Staff } from './types';
 import { ALL_MONTHS, INITIAL_STUDENTS, INITIAL_ALL_PAYMENTS } from './data';
 import AttendanceModule from './AttendanceModule';
 import AttendanceReportModule from './AttendanceReportModule';
