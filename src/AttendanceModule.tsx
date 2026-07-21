@@ -346,6 +346,8 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
   const qrCodeRef = useRef<Html5Qrcode | null>(null);
   const lastScannedIdRef = useRef<string | null>(null);
   const lastScanTimeRef = useRef<number>(0);
+  // Synchronous buffer for global keydown listener — accumulates scanner chars without React re-render timing issues
+  const scanBufferRef = useRef('');
 
   // Live clock
   useEffect(() => {
@@ -382,7 +384,8 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
     if (!id) return;
 
     setScanValue('');
-    setTimeout(() => inputRef.current?.focus(), 50);
+    // Also clear the synchronous buffer used by global listener
+    scanBufferRef.current = '';
 
     if (holiday) {
       setLastScanned({ id, name: 'Holiday', extraInfo: '', time: formatTime(new Date()), date: today, status: 'HOLIDAY', initials: '' });
@@ -439,7 +442,7 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
     } else {
       setLast5Teacher(prev => [newRecord, ...prev].slice(0, 5));
     }
-  }, [holiday, isClosed, records, context, today, windowStatus]);
+  }, [holiday, isClosed, records, context, today, windowStatus, students, staff]);
 
   // Camera scanner manager with speed optimizations (30 FPS, QR formats only, larger box)
   useEffect(() => {
@@ -548,34 +551,83 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
     }
   }, [isCameraActive]);
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') handleScan(scanValue);
+  // Refs to always have latest values inside global listeners (avoids stale closures)
+  const handleScanRef = useRef(handleScan);
+  const contextRef = useRef(context);
+  const studentsRef = useRef(students);
+  const staffRef = useRef(staff);
+
+  useEffect(() => { handleScanRef.current = handleScan; }, [handleScan]);
+  useEffect(() => { contextRef.current = context; }, [context]);
+  useEffect(() => { studentsRef.current = students; }, [students]);
+  useEffect(() => { staffRef.current = staff; }, [staff]);
+
+  // Global keydown listener — works even when scan input has no focus
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      // Skip if camera is on, holiday, window closed, or settings open
+      if (isCameraActive || holiday || isClosed || showSettings) return;
+
+      const active = document.activeElement;
+      const isInputActive = active && (
+        active.tagName === 'INPUT' ||
+        active.tagName === 'TEXTAREA' ||
+        (active as HTMLElement).isContentEditable
+      );
+
+      // If our scan input is focused, let it handle naturally via onChange/onKeyDown
+      if (active?.id === 'attendance-scan-input') return;
+
+      // If a different input is focused, don't hijack it
+      if (isInputActive) return;
+
+      // Ignore modifier combos
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      // Enter key → fire scan with whatever is in the synchronous buffer
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const val = scanBufferRef.current.trim().toUpperCase();
+        if (val) {
+          handleScanRef.current(val);
+          scanBufferRef.current = '';
+          setScanValue('');
+        }
+        return;
+      }
+
+      // Single printable character → append to synchronous buffer AND React state (for UI display)
+      if (e.key.length === 1) {
+        const char = e.key.toUpperCase();
+        if (/^[A-Z0-9-]$/.test(char)) {
+          e.preventDefault();
+
+          const current = scanBufferRef.current;
+          const next = (current + char).slice(0, 15);
+          scanBufferRef.current = next;
+          setScanValue(next);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleGlobalKeyDown);
+    };
+  // Only re-register when these flags change — refs handle live values
+  }, [isCameraActive, holiday, isClosed, showSettings]);
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const newVal = e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '');
+    setScanValue(newVal);
+    scanBufferRef.current = newVal;
   };
 
-  // Auto-scan when typing
-  useEffect(() => {
-    const val = scanValue.trim().toUpperCase();
-    if (!val) return;
-
-    const isValid = context === 'student' 
-      ? students.some(s => s.id === val) 
-      : staff.some(s => s.id === val);
-      
-    const hasLongerMatches = context === 'student'
-      ? students.some(s => s.id.startsWith(val) && s.id !== val)
-      : staff.some(s => s.id.startsWith(val) && s.id !== val);
-
-    if (isValid && !hasLongerMatches) {
-      // Perfect match, no ambiguity, submit quickly
-      const timer = setTimeout(() => handleScan(val), 200);
-      return () => clearTimeout(timer);
-    } else if (isValid && hasLongerMatches) {
-      // Match found, but could be a prefix of another ID, wait longer
-      const timer = setTimeout(() => handleScan(val), 1200);
-      return () => clearTimeout(timer);
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      handleScan(scanValue);
     }
-    // If not a valid ID yet, wait for user to finish typing or press Enter.
-  }, [scanValue, handleScan, context, students, staff]);
+  };
 
   const handleContextSwitch = (ctx: Context) => {
     setContext(ctx);
@@ -700,152 +752,54 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
             ))}
           </div>
 
-          {/* Scan Input & Camera Scanner Card */}
+          {/* Scan Input Card */}
           <div className="bg-white border border-slate-100 rounded-xl shadow-sm p-5 space-y-4">
-            <style>{`
-              @keyframes scan {
-                0%, 100% { top: 0%; }
-                50% { top: 100%; }
-              }
-              #attendance-qr-reader video {
-                width: 100% !important;
-                height: 100% !important;
-                object-fit: cover !important;
-                border-radius: 12px;
-              }
-              #attendance-qr-reader__scan_region {
-                background: transparent !important;
-              }
-              #attendance-qr-reader {
-                border: none !important;
-              }
-            `}</style>
-
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="font-bold text-slate-800 text-sm">
-                  {isCameraActive ? 'Camera QR Scanner' : `Scan ${context === 'student' ? 'Student' : 'Teacher'} ID`}
+                  Scan {context === 'student' ? 'Student' : 'Teacher'} ID
                 </h3>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  {isCameraActive
-                    ? 'Place QR Code in front of the laptop camera'
-                    : 'Use physical USB scanner / type ID below'}
+                  Use physical USB scanner / type ID below
                 </p>
-              </div>
-              
-              <div className="flex items-center gap-2">
-                {/* Switch Camera Button (always visible if camera is active to toggle front/back facing modes) */}
-                {isCameraActive && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setUseFrontCamera(prev => !prev);
-                    }}
-                    title={`Switch to ${useFrontCamera ? 'Back/Environment' : 'Front/User'} Camera`}
-                    className="flex items-center justify-center p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 hover:text-[#1B2D5B] transition-all cursor-pointer shadow-xs"
-                  >
-                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 1121.21 8H18.235" />
-                    </svg>
-                  </button>
-                )}
-
-                {/* Toggle camera button */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (holiday || isClosed) return;
-                    setIsCameraActive(prev => !prev);
-                  }}
-                  disabled={holiday || isClosed}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                    holiday || isClosed
-                      ? 'bg-slate-100 text-slate-400 cursor-not-allowed border border-slate-200'
-                      : isCameraActive
-                        ? 'bg-rose-50 border border-rose-200 text-rose-600 hover:bg-rose-100 cursor-pointer'
-                        : 'bg-emerald-50 border border-emerald-200 text-emerald-600 hover:bg-emerald-100 cursor-pointer'
-                  }`}
-                >
-                  {/* SVG for Camera */}
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                    {isCameraActive ? (
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
-                    ) : (
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-                    )}
-                  </svg>
-                  <span>{isCameraActive ? 'Close' : 'Camera'}</span>
-                </button>
               </div>
             </div>
 
-            {isCameraActive && !holiday && !isClosed ? (
-              <div className="space-y-3">
-                {/* Scanner container */}
-                <div
-                  id="scanner-viewport-wrapper"
-                  className={`w-full aspect-square max-w-[280px] mx-auto bg-slate-950 rounded-2xl overflow-hidden relative border-4 transition-all duration-300 ${
-                    justScanned
-                      ? 'border-emerald-500 scale-[1.02] shadow-lg shadow-emerald-200/50'
-                      : 'border-slate-800'
-                  }`}
-                >
-                  <div id="attendance-qr-reader" className="w-full h-full object-cover" />
-                  
-                  {/* Viewfinder crosshairs overlays */}
-                  <div className="absolute inset-0 border-[24px] border-slate-950/40 pointer-events-none flex items-center justify-center">
-                    <div className="w-full h-full border-2 border-dashed border-white/60 rounded-lg relative">
-                      {/* Scanning active line animation */}
-                      <div className="absolute left-0 right-0 h-0.5 bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,1)] top-0 animate-[scan_2s_ease-in-out_infinite]"></div>
-                    </div>
-                  </div>
+            <div className="space-y-4">
+              <div className="relative">
+                <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8H3m2 8H3m18-8h.01M5 16H3" />
+                  </svg>
                 </div>
-
-                {cameraError && (
-                  <p className="text-[10px] text-rose-500 font-bold bg-rose-50 border border-rose-100 rounded-lg p-2 text-center">
-                    {cameraError}
-                  </p>
-                )}
-
-                {typeof window !== 'undefined' && !window.isSecureContext && (
-                  <div className="p-3.5 bg-amber-50 border border-amber-200 text-[#856404] text-[10px] rounded-lg space-y-1 text-center font-medium leading-relaxed">
-                    <p className="font-bold flex items-center justify-center gap-1">
-                      <span className="text-xs">⚠️</span> Mobile Browser Security Warning
-                    </p>
-                    <p>Mobile browsers block camera access on insecure (HTTP) pages. Please access the system via <strong>HTTPS</strong> (e.g. using ngrok tunnel) to scan QR codes on your phone.</p>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <div className="relative">
-                  <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
-                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8H3m2 8H3m18-8h.01M5 16H3" />
-                    </svg>
-                  </div>
-                  <input
-                    ref={inputRef}
-                    id="attendance-scan-input"
-                    type="text"
-                    value={scanValue}
-                    onChange={e => setScanValue(e.target.value.toUpperCase())}
-                    onKeyDown={handleKeyDown}
-                    disabled={holiday || isClosed}
-                    placeholder={
-                      holiday ? 'Scanning disabled (Holiday)' :
-                      isClosed ? 'Window closed' :
-                      `Scan or Enter ${context === 'student' ? 'Student' : 'Teacher'} ID...`
+                <input
+                  ref={inputRef}
+                  id="attendance-scan-input"
+                  type="text"
+                  value={scanValue}
+                  onChange={handleInputChange}
+                  onKeyDown={handleKeyDown}
+                  onBlur={() => {
+                    // Auto-refocus so scanner always works even if user clicks elsewhere on the page
+                    if (!holiday && !isClosed && !showSettings) {
+                      setTimeout(() => inputRef.current?.focus(), 10);
                     }
-                    className={`w-full pl-10 pr-4 py-3 rounded-xl border text-sm font-mono tracking-wider transition-all focus:outline-none ${
-                      holiday || isClosed
-                        ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
-                        : 'border-[#1B2D5B]/30 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] text-slate-800'
-                    }`}
-                  />
-                </div>
+                  }}
+                  disabled={holiday || isClosed}
+                  maxLength={context === 'student' ? 12 : 7}
+                  placeholder={
+                    holiday ? 'Scanning disabled (Holiday)' :
+                    isClosed ? 'Window closed' :
+                    `Scan or Enter ${context === 'student' ? 'Student' : 'Teacher'} ID...`
+                  }
+                  className={`w-full pl-10 pr-4 py-3 rounded-xl border text-sm font-mono tracking-wider transition-all focus:outline-none ${
+                    holiday || isClosed
+                      ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                      : 'border-[#1B2D5B]/30 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] text-slate-800'
+                  }`}
+                />
               </div>
-            )}
+            </div>
           </div>
 
           {/* Time Info Cards */}
