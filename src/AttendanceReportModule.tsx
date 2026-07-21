@@ -189,60 +189,17 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
   }, []);
 
   const handlePrint = () => {
+    // Scroll main viewport to top so print captures from the beginning
+    const mainEl = document.querySelector('main');
+    if (mainEl) mainEl.scrollTop = 0;
     document.body.classList.add('print-attendance-active');
-    // Force DOM reflow to ensure the class is applied before print dialog opens
+    // Force DOM reflow
     void document.body.offsetHeight;
     window.print();
   };
 
   return (
     <div className="space-y-6" id="printable-attendance-report">
-      <style>{`
-        @media print {
-          body.print-attendance-active #school-fee-app {
-            height: auto !important;
-            overflow: visible !important;
-            min-height: 0 !important;
-            display: block !important;
-            background: white !important;
-          }
-          body.print-attendance-active #school-fee-app > *:not(main) {
-            display: none !important;
-          }
-          body.print-attendance-active main > header {
-            display: none !important;
-          }
-          /* Ensure the section and its containers are visible and flow normally */
-          body.print-attendance-active main > section {
-            display: block !important;
-            height: auto !important;
-            overflow: visible !important;
-            padding: 0 !important;
-            margin: 0 !important;
-          }
-          body.print-attendance-active main {
-            height: auto !important;
-            display: block !important;
-            padding: 0 !important;
-            margin: 0 !important;
-            width: 100% !important;
-            max-width: none !important;
-            overflow: visible !important;
-          }
-          body.print-attendance-active {
-            background-color: white !important;
-            margin: 0;
-            padding: 0;
-          }
-          body.print-attendance-active * {
-            transform: none !important;
-          }
-          @page {
-            size: landscape;
-            margin: 10mm;
-          }
-        }
-      `}</style>
 
       {/* Printable Header */}
       <div className="hidden print:block text-center pb-6 border-b border-slate-300 mb-6 font-sans w-full">
@@ -251,7 +208,7 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
         <div className="flex justify-center gap-4 text-[10px] font-mono font-bold text-slate-500 mt-3.5 uppercase">
           <span>DATE: {new Date().toISOString().split('T')[0]}</span>
           <span>•</span>
-          <span>{context === 'student' ? 'GRADE' : 'ROLE'} FILTER: {context === 'student' ? selectedClassFilter : 'STAFF'}</span>
+          <span>{context === 'student' ? 'GRADE' : 'ROLE'}: {context === 'student' ? (selectedClassFilter.startsWith('Grade ') ? selectedClassFilter.replace('Grade ', '') : selectedClassFilter) : 'STAFF'}</span>
           <span>•</span>
           <span>RECORD COUNT: {reportData.length} {context === 'student' ? 'STUDENTS' : 'STAFF'}</span>
           <span>•</span>

@@ -41,8 +41,9 @@
       print-color-adjust: exact;
     }
 
-    #sidebar,
-    main {
+    /* Hide sidebar and main only for non-attendance print contexts */
+    body:not(.print-attendance-active) #sidebar,
+    body:not(.print-attendance-active) main {
       display: none !important;
     }
 
@@ -195,6 +196,85 @@
       overflow: visible !important;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
+    }
+
+    /* ======================================
+       Scoped rules for Attendance Report Print (Landscape A4)
+       ====================================== */
+
+    /* Root app container: must be block and allow overflow for print */
+    body.print-attendance-active #school-fee-app {
+      display: block !important;
+      height: auto !important;
+      min-height: 0 !important;
+      overflow: visible !important;
+      background: white !important;
+      padding: 0 !important;
+      margin: 0 !important;
+    }
+
+    /* Hide the sidebar (aside) */
+    body.print-attendance-active #school-fee-app > aside {
+      display: none !important;
+    }
+
+    /* Make main area block-level and scrollable overflow reset */
+    body.print-attendance-active main {
+      display: block !important;
+      height: auto !important;
+      overflow: visible !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      width: 100% !important;
+      max-width: none !important;
+    }
+
+    /* Hide the top header bar */
+    body.print-attendance-active main > header {
+      display: none !important;
+    }
+
+    /* Make the section content area block */
+    body.print-attendance-active main > section {
+      display: block !important;
+      height: auto !important;
+      overflow: visible !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      flex: none !important;
+    }
+
+    /* Hide all direct children of section except the one containing attendance report */
+    body.print-attendance-active main > section > *:not(:has(#printable-attendance-report)) {
+      display: none !important;
+    }
+
+    /* Show the motion.div wrapper containing attendance report */
+    body.print-attendance-active main > section > *:has(#printable-attendance-report) {
+      display: block !important;
+      height: auto !important;
+      overflow: visible !important;
+      max-width: none !important;
+      margin: 0 !important;
+      padding: 0 !important;
+    }
+
+    /* Show the printable attendance report itself */
+    body.print-attendance-active #printable-attendance-report {
+      display: block !important;
+      width: 100% !important;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    body.print-attendance-active {
+      background-color: white !important;
+      margin: 0;
+      padding: 0;
+    }
+
+    body.print-attendance-active * {
+      transform: none !important;
     }
   }
 }
