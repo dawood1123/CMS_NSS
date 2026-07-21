@@ -40,10 +40,17 @@ import {
   ArrowUpCircle,
   Users,
   ClipboardCheck,
+attendance-feature
+  UserCheck,
+  UserX,
+  Clock,
+  Palmtree,
+  TrendingUp,
+  TrendingDown
   X,
   XCircle,
-  Clock
-} from 'lucide-react';
+  Clo
+}de-react';
 import { Student, FeePayment, Staff } from './types';
 import { ALL_MONTHS, INITIAL_STUDENTS, INITIAL_ALL_PAYMENTS } from './data';
 import AttendanceModule from './AttendanceModule';
@@ -320,6 +327,99 @@ export default function App() {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [currentDashboardDate, setCurrentDashboardDate] = useState<string>(getTodayDateString());
   const [isFullscreen, setIsFullscreen] = useState(false);
+
+  // --- ATTENDANCE STATS FOR DASHBOARD ---
+  const dashboardAttendanceStats = useMemo(() => {
+    let present = 0;
+    let late = 0;
+    let absent = 0;
+    let holidaysCount = 0;
+    let nextHolidayText = 'None';
+
+    try {
+      const recordsStr = localStorage.getItem('attendance_records_v1');
+      if (recordsStr) {
+        const records = JSON.parse(recordsStr);
+        const todayRecords = records[currentDashboardDate];
+        if (todayRecords) {
+          Object.values(todayRecords).forEach((record: any) => {
+            if (record.status === 'PRESENT') present++;
+            else if (record.status === 'LATE') late++;
+          });
+        }
+      }
+      
+      let isHoliday = new Date(currentDashboardDate).getDay() === 0;
+      
+      const settingsStr = localStorage.getItem('attendance_settings_v1');
+      const settings = settingsStr ? JSON.parse(settingsStr) : {};
+      const holidays: string[] = settings.manualHolidays || [];
+      
+      if (holidays.includes(currentDashboardDate)) {
+        isHoliday = true;
+      }
+
+      // Count holidays for the current month including Sundays
+      const currentYear = parseInt(currentDashboardDate.substring(0, 4));
+      const currentMonth = parseInt(currentDashboardDate.substring(5, 7)) - 1; // 0-indexed
+      
+      const allHolidaysInMonth = new Set<string>();
+      
+      // Add all Sundays
+      const iterDate = new Date(currentYear, currentMonth, 1);
+      while (iterDate.getMonth() === currentMonth) {
+        if (iterDate.getDay() === 0) {
+          const sundayStr = `${iterDate.getFullYear()}-${String(iterDate.getMonth() + 1).padStart(2, '0')}-${String(iterDate.getDate()).padStart(2, '0')}`;
+          allHolidaysInMonth.add(sundayStr);
+        }
+        iterDate.setDate(iterDate.getDate() + 1);
+      }
+      
+      // Add manual holidays for this month
+      const currentMonthPrefix = currentDashboardDate.substring(0, 7);
+      holidays.forEach((h: string) => {
+        if (h.startsWith(currentMonthPrefix)) {
+          allHolidaysInMonth.add(h);
+        }
+      });
+      
+      holidaysCount = allHolidaysInMonth.size;
+      
+      // Find next holiday (Sunday or manual)
+      const futureHolidaysSet = new Set<string>();
+      holidays.filter((h: string) => h >= currentDashboardDate).forEach((h: string) => futureHolidaysSet.add(h));
+      
+      const d = new Date(currentDashboardDate);
+      for (let i = 0; i < 30; i++) {
+        if (d.getDay() === 0) {
+          const sundayStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+          if (sundayStr >= currentDashboardDate) futureHolidaysSet.add(sundayStr);
+        }
+        d.setDate(d.getDate() + 1);
+      }
+      
+      const sortedFutureHolidays = Array.from(futureHolidaysSet).sort();
+      if (sortedFutureHolidays.length > 0) {
+        const nextDate = new Date(sortedFutureHolidays[0]);
+        const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        
+        let eventName = 'Sunday Off';
+        if (holidays.includes(sortedFutureHolidays[0])) {
+          eventName = 'Holiday';
+        }
+        nextHolidayText = `${eventName} (${monthNames[nextDate.getMonth()]} ${nextDate.getDate()})`;
+      }
+
+      if (!isHoliday && students.length > 0) {
+        absent = Math.max(0, students.length - (present + late));
+      }
+      
+    } catch (e) {
+      console.error('Error computing dashboard attendance stats', e);
+    }
+    
+    return { present, late, absent, holidaysCount, nextHolidayText };
+  }, [currentDashboardDate, students.length, activeTab]);
 
   useEffect(() => {
     const syncFullscreenState = () => {
@@ -3089,91 +3189,74 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Monthly fee collection bar chart */}
-                <div className="lg:col-span-8 bg-white border border-slate-100 rounded-xl p-6 shadow-xs flex flex-col justify-between">
-                  <div>
-                    <h3 className="text-sm font-bold text-[#1B2D5B] uppercase tracking-wider">Historical Monthly Incomes</h3>
-                    <p className="text-[11px] text-slate-400 mt-0.5 font-medium font-medium">Fees collected monthly for academic year {currentYearVal}</p>
+                {/* 4 Attendance Status Cards */}
+                <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {/* Present Today */}
+                  <div className="bg-white border border-slate-100 rounded-xl p-5 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+                    <div className="flex justify-between items-start mb-4">
+                      <span className="text-[11px] font-bold text-[#1B2D5B] uppercase tracking-wider">PRESENT TODAY</span>
+                      <div className="p-2 bg-emerald-50 text-emerald-500 rounded-full">
+                        <UserCheck className="w-5 h-5" />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-2xl font-black text-[#1B2D5B] mb-1">{dashboardAttendanceStats.present.toLocaleString()}</div>
+                      <div className="flex items-center text-[10px] font-semibold text-emerald-500">
+                        <TrendingUp className="w-3 h-3 mr-1" />
+                        <span>Today's checked-in students</span>
+                      </div>
+                    </div>
                   </div>
 
-                  {/* SVG Bar Chart graphic */}
-                  <div className="my-4 h-48 w-full relative">
-                    <svg className="w-full h-full text-xs" viewBox="0 0 480 200" preserveAspectRatio="none">
-                      {/* Base line */}
-                      <line x1="30" y1="170" x2="465" y2="170" className="stroke-slate-200" strokeWidth="1" />
-
-                      {/* Render monthly records */}
-                      {(() => {
-                        const mMax = Math.max(...monthlyCollectionData.map(d => d.total), 10000);
-                        return monthlyCollectionData.map((d, index) => {
-                          const hScale = mMax > 0 ? (d.total / mMax) * 125 : 0;
-                          const rectX = index * 80 + 55;
-                          const rectY = 170 - hScale;
-                          return (
-                            <g key={d.month} className="group">
-                              {/* Background column highlight on hover */}
-                              <rect
-                                x={rectX - 12}
-                                y="10"
-                                width="56"
-                                height="160"
-                                className="fill-transparent hover:fill-slate-50/50 transition-colors duration-200 cursor-pointer"
-                              />
-                              {/* Grid line indicator */}
-                              {hScale > 0 && (
-                                <line
-                                  x1="30"
-                                  y1={rectY}
-                                  x2="465"
-                                  y2={rectY}
-                                  className="stroke-slate-100 stroke-dashed pointer-events-none group-hover:stroke-slate-200 transition-colors duration-200 animate-fade-in"
-                                  strokeDasharray="2 3"
-                                />
-                              )}
-
-                              {/* Actual Monthly Bar */}
-                              <rect
-                                x={rectX}
-                                y={rectY}
-                                width="32"
-                                height={hScale}
-                                className="fill-[#1B2D5B] group-hover:fill-emerald-600 transition-all duration-200 cursor-pointer"
-                                rx="4"
-                                ry="4"
-                              />
-
-                              {/* Interactive hovering text */}
-                              <text
-                                x={rectX + 16}
-                                y={rectY - 8}
-                                textAnchor="middle"
-                                className="font-mono font-bold text-[9px] fill-[#1B2D5B] pointer-events-none opacity-0 group-hover:opacity-100 transition-all duration-200"
-                              >
-                                ₨{d.total.toLocaleString()}
-                              </text>
-
-                              {/* Month Labels */}
-                              <text
-                                x={rectX + 16}
-                                y="188"
-                                textAnchor="middle"
-                                className="font-sans font-semibold text-[10px] fill-slate-400 uppercase tracking-wider pointer-events-none"
-                              >
-                                {d.month.substring(0, 3)}
-                              </text>
-                            </g>
-                          );
-                        });
-                      })()}
-                    </svg>
+                  {/* Late Today */}
+                  <div className="bg-white border border-slate-100 rounded-xl p-5 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+                    <div className="flex justify-between items-start mb-4">
+                      <span className="text-[11px] font-bold text-[#1B2D5B] uppercase tracking-wider">LATE TODAY</span>
+                      <div className="p-2 bg-amber-50 text-amber-500 rounded-full">
+                        <Clock className="w-5 h-5" />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-2xl font-black text-[#1B2D5B] mb-1">{dashboardAttendanceStats.late.toLocaleString()}</div>
+                      <div className="flex items-center text-[10px] font-semibold text-amber-500">
+                        <Info className="w-3 h-3 mr-1" />
+                        <span>Arrived after grace period</span>
+                      </div>
+                    </div>
                   </div>
 
-                  {/* Informational Footer Row */}
-                  <div className="flex justify-between items-center text-[10px] text-slate-400 font-semibold border-t border-slate-50 pt-3">
-                    <span>* Hover over bars to view precise numerical monthly earnings</span>
-                    <span className="text-[#1B2D5B] tracking-wider uppercase font-mono">NATIONAL SCHOOL SYSTEM SECURED ACCOUNTS</span>
+                  {/* Absent Today */}
+                  <div className="bg-white border border-slate-100 rounded-xl p-5 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+                    <div className="flex justify-between items-start mb-4">
+                      <span className="text-[11px] font-bold text-[#1B2D5B] uppercase tracking-wider">ABSENT TODAY</span>
+                      <div className="p-2 bg-rose-50 text-rose-500 rounded-full">
+                        <UserX className="w-5 h-5" />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-2xl font-black text-[#1B2D5B] mb-1">{dashboardAttendanceStats.absent.toLocaleString()}</div>
+                      <div className="flex items-center text-[10px] font-semibold text-rose-500">
+                        <TrendingDown className="w-3 h-3 mr-1" />
+                        <span>Unaccounted students</span>
+                      </div>
+                    </div>
                   </div>
 
+                  {/* Holidays (Month) */}
+                  <div className="bg-white border border-slate-100 rounded-xl p-5 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+                    <div className="flex justify-between items-start mb-4">
+                      <span className="text-[11px] font-bold text-[#1B2D5B] uppercase tracking-wider text-left leading-tight">HOLIDAYS<br/>(MONTH)</span>
+                      <div className="p-2 bg-slate-50 text-slate-500 rounded-full">
+                        <Palmtree className="w-5 h-5" />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-2xl font-black text-[#1B2D5B] mb-1">{dashboardAttendanceStats.holidaysCount}</div>
+                      <div className="flex items-center text-[10px] font-semibold text-slate-500">
+                        <span>Next: {dashboardAttendanceStats.nextHolidayText}</span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
               </div>
