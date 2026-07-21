@@ -6,7 +6,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { motion } from 'motion/react';
 import { Student, Staff } from './types';
-import { Download, Calendar, Clock, GraduationCap, User } from 'lucide-react';
+import { Download, Calendar, Clock, GraduationCap, User, Printer } from 'lucide-react';
 
 type Context = 'student' | 'teacher';
 
@@ -59,7 +59,7 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
   const daysArray = useMemo(() => Array.from({ length: monthData.daysCount }, (_, i) => i + 1), [monthData.daysCount]);
 
   const monthOptions = useMemo(() => {
-    return Array.from({ length: 12 }, (_, i) => {
+    return Array.from({ length: 2 }, (_, i) => {
       const d = new Date();
       d.setMonth(d.getMonth() - i);
       const isCurrent = i === 0;
@@ -180,50 +180,87 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
 
   const currentTimeStr = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
 
-  const handleExportCSV = () => {
-    if (reportData.length === 0) return;
+  useEffect(() => {
+    const handleAfterPrint = () => {
+      document.body.classList.remove('print-attendance-active');
+    };
+    window.addEventListener('afterprint', handleAfterPrint);
+    return () => window.removeEventListener('afterprint', handleAfterPrint);
+  }, []);
 
-    let csvContent = "data:text/csv;charset=utf-8,";
-
-    // Header
-    const headers = [
-      "No",
-      context === 'student' ? "Student Name" : "Teacher Name",
-      "ID",
-      ...daysArray.map(d => d.toString()),
-      "P", "L", "A", "H", "%"
-    ];
-    csvContent += headers.join(",") + "\n";
-
-    // Data rows
-    reportData.forEach((row) => {
-      const rowData = [
-        row.index,
-        `"${row.name}"`,
-        `"${row.id}"`,
-        ...row.days.map(d => d || '-'),
-        row.summary.p,
-        row.summary.l,
-        row.summary.a,
-        row.summary.h,
-        `${row.summary.percentage}%`
-      ];
-      csvContent += rowData.join(",") + "\n";
-    });
-
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `Attendance_Report_${monthData.monthName}_${monthData.year}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  const handlePrint = () => {
+    document.body.classList.add('print-attendance-active');
+    // Force DOM reflow to ensure the class is applied before print dialog opens
+    void document.body.offsetHeight;
+    window.print();
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" id="printable-attendance-report">
+      <style>{`
+        @media print {
+          body.print-attendance-active #school-fee-app {
+            height: auto !important;
+            overflow: visible !important;
+            min-height: 0 !important;
+            display: block !important;
+            background: white !important;
+          }
+          body.print-attendance-active #school-fee-app > *:not(main) {
+            display: none !important;
+          }
+          body.print-attendance-active main > header {
+            display: none !important;
+          }
+          /* Ensure the section and its containers are visible and flow normally */
+          body.print-attendance-active main > section {
+            display: block !important;
+            height: auto !important;
+            overflow: visible !important;
+            padding: 0 !important;
+            margin: 0 !important;
+          }
+          body.print-attendance-active main {
+            height: auto !important;
+            display: block !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            width: 100% !important;
+            max-width: none !important;
+            overflow: visible !important;
+          }
+          body.print-attendance-active {
+            background-color: white !important;
+            margin: 0;
+            padding: 0;
+          }
+          body.print-attendance-active * {
+            transform: none !important;
+          }
+          @page {
+            size: landscape;
+            margin: 10mm;
+          }
+        }
+      `}</style>
+
+      {/* Printable Header */}
+      <div className="hidden print:block text-center pb-6 border-b border-slate-300 mb-6 font-sans w-full">
+        <h2 className="font-sans font-extrabold text-slate-800 uppercase text-lg tracking-tight">National School System</h2>
+        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">Official Attendance Directory</p>
+        <div className="flex justify-center gap-4 text-[10px] font-mono font-bold text-slate-500 mt-3.5 uppercase">
+          <span>DATE: {new Date().toISOString().split('T')[0]}</span>
+          <span>•</span>
+          <span>{context === 'student' ? 'GRADE' : 'ROLE'} FILTER: {context === 'student' ? selectedClassFilter : 'STAFF'}</span>
+          <span>•</span>
+          <span>RECORD COUNT: {reportData.length} {context === 'student' ? 'STUDENTS' : 'STAFF'}</span>
+          <span>•</span>
+          <span>MONTH: {monthData.monthName} {monthData.year}</span>
+        </div>
+      </div>
+
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
+      <div className="flex flex-wrap items-center justify-between gap-4 bg-white p-5 rounded-2xl shadow-sm border border-slate-100 print:hidden">
         <div>
           <h2 className="text-2xl font-bold text-[#1B2D5B] tracking-tight">Attendance Report</h2>
           <p className="text-sm text-slate-500 mt-1">View monthly attendance report for students and teachers</p>
@@ -247,7 +284,7 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
       </div>
 
       {/* Main Tabs */}
-      <div className="flex gap-2">
+      <div className="flex gap-2 print:hidden">
         {(['student', 'teacher'] as Context[]).map(ctx => (
           <button
             key={ctx}
@@ -264,7 +301,7 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
       </div>
 
       {/* Filters Row */}
-      <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 flex flex-wrap gap-6 items-end">
+      <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 flex flex-wrap gap-6 items-end print:hidden">
         <div className="flex-1 min-w-[240px]">
           <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">Select Month</label>
           <div className="relative">
@@ -306,15 +343,15 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
           </div>
         </div>
 
-        <button onClick={handleExportCSV} className="flex items-center gap-2 bg-[#1B2D5B] hover:bg-[#142247] text-white px-5 py-2.5 rounded-xl font-bold text-sm transition-all shadow-sm cursor-pointer ml-auto">
-          <Download className="w-4 h-4" />
-          Export
+        <button onClick={handlePrint} className="flex items-center gap-2 bg-[#1B2D5B] hover:bg-[#142247] text-white px-5 py-2.5 rounded-xl font-bold text-sm transition-all shadow-sm cursor-pointer ml-auto print:hidden">
+          <Printer className="w-4 h-4" />
+          Print
         </button>
       </div>
 
       {/* Class Pills (Only for Student) */}
       {context === 'student' && (
-        <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 space-y-3">
+        <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 space-y-3 print:hidden">
           <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider">Select Class (Students)</label>
           <div className="flex flex-wrap gap-2">
             <button
@@ -343,7 +380,7 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
       )}
 
       {/* Legend & Summary Row */}
-      <div className="flex flex-wrap items-center justify-between gap-4 px-2">
+      <div className="flex flex-wrap items-center justify-between gap-4 px-2 print:hidden">
         <div className="flex items-center gap-4">
           <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Legend:</span>
           <div className="flex items-center gap-1.5"><span className="w-6 h-6 flex items-center justify-center rounded bg-emerald-100 text-emerald-700 font-bold text-xs">P</span><span className="text-sm font-medium text-slate-600">Present</span></div>
@@ -357,37 +394,37 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
       </div>
 
       {/* Data Table */}
-      <div className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden overflow-x-auto">
-        <table className="w-full text-left border-collapse min-w-[1200px]">
+      <div className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden overflow-x-auto print:border-none print:shadow-none print:overflow-visible">
+        <table className="w-full text-left border-collapse min-w-[1200px] print:min-w-0 print:w-full print:text-[10px] print:border print:border-slate-300">
           <thead>
-            <tr className="bg-slate-50 border-b border-slate-200">
-              <th className="py-3 px-4 text-[11px] font-bold text-slate-500 uppercase tracking-wider w-12 text-center">#</th>
-              <th className="py-3 px-4 text-[11px] font-bold text-slate-500 uppercase tracking-wider sticky left-0 bg-slate-50 z-10 w-48 shadow-[1px_0_0_#e2e8f0]">
+            <tr className="bg-slate-50 border-b border-slate-200 print:bg-slate-100 print:border-slate-300">
+              <th className="py-3 px-4 text-[11px] font-bold text-slate-500 uppercase tracking-wider w-12 text-center print:border-r print:border-slate-300">#</th>
+              <th className="py-3 px-4 text-[11px] font-bold text-slate-500 uppercase tracking-wider sticky left-0 bg-slate-50 z-10 w-48 shadow-[1px_0_0_#e2e8f0] print:static print:shadow-none print:w-auto print:bg-slate-100 print:border-r print:border-slate-300">
                 {context === 'student' ? 'Student Name (ID)' : 'Teacher Name (ID)'}
               </th>
               {daysArray.map(day => (
-                <th key={day} className="py-2 px-1 text-center min-w-[28px]">
+                <th key={day} className="py-2 px-1 text-center min-w-[28px] print:border-r print:border-slate-300">
                   <div className="text-xs font-bold text-slate-700">{day}</div>
                   <div className="text-[10px] font-semibold text-slate-400 mt-0.5">{getDayOfWeek(monthData.year, monthData.month, day)}</div>
                 </th>
               ))}
-              <th className="py-3 px-2 text-[11px] font-bold text-emerald-600 uppercase tracking-wider text-center w-8">P</th>
-              <th className="py-3 px-2 text-[11px] font-bold text-amber-600 uppercase tracking-wider text-center w-8">L</th>
-              <th className="py-3 px-2 text-[11px] font-bold text-rose-600 uppercase tracking-wider text-center w-8">A</th>
-              <th className="py-3 px-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider text-center w-8">H</th>
+              <th className="py-3 px-2 text-[11px] font-bold text-emerald-600 uppercase tracking-wider text-center w-8 print:border-r print:border-slate-300">P</th>
+              <th className="py-3 px-2 text-[11px] font-bold text-amber-600 uppercase tracking-wider text-center w-8 print:border-r print:border-slate-300">L</th>
+              <th className="py-3 px-2 text-[11px] font-bold text-rose-600 uppercase tracking-wider text-center w-8 print:border-r print:border-slate-300">A</th>
+              <th className="py-3 px-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider text-center w-8 print:border-r print:border-slate-300">H</th>
               <th className="py-3 px-3 text-[11px] font-bold text-slate-700 uppercase tracking-wider text-center w-12">%</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-slate-100 print:divide-slate-300">
             {reportData.map((row) => (
-              <tr key={row.id} className="hover:bg-slate-50/50 transition-colors group">
-                <td className="py-3 px-4 text-sm font-semibold text-slate-400 text-center">{row.index}</td>
-                <td className="py-3 px-4 sticky left-0 bg-white group-hover:bg-slate-50/50 z-10 shadow-[1px_0_0_#f1f5f9] transition-colors">
+              <tr key={row.id} className="hover:bg-slate-50/50 transition-colors group print:border-b print:border-slate-300">
+                <td className="py-3 px-4 text-sm font-semibold text-slate-400 text-center print:border-r print:border-slate-300">{row.index}</td>
+                <td className="py-3 px-4 sticky left-0 bg-white group-hover:bg-slate-50/50 z-10 shadow-[1px_0_0_#f1f5f9] transition-colors print:static print:shadow-none print:border-r print:border-slate-300">
                   <div className="font-bold text-slate-800 text-sm whitespace-nowrap">{row.name}</div>
                   <div className="text-xs text-slate-500 mt-0.5">{row.id}</div>
                 </td>
                 {row.days.map((status, idx) => (
-                  <td key={idx} className="py-3 px-1 text-center">
+                  <td key={idx} className="py-3 px-1 text-center print:border-r print:border-slate-300">
                     {status && (
                       <span className={`inline-flex items-center justify-center w-6 h-6 rounded text-[11px] font-bold ${status === 'P' ? 'bg-emerald-50 text-emerald-600 border border-emerald-100' :
                           status === 'L' ? 'bg-amber-50 text-amber-600 border border-amber-100' :
@@ -399,10 +436,10 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
                     )}
                   </td>
                 ))}
-                <td className="py-3 px-2 text-center text-sm font-bold text-emerald-600">{row.summary.p}</td>
-                <td className="py-3 px-2 text-center text-sm font-bold text-amber-600">{row.summary.l}</td>
-                <td className="py-3 px-2 text-center text-sm font-bold text-rose-600">{row.summary.a}</td>
-                <td className="py-3 px-2 text-center text-sm font-bold text-slate-500">{row.summary.h}</td>
+                <td className="py-3 px-2 text-center text-sm font-bold text-emerald-600 print:border-r print:border-slate-300">{row.summary.p}</td>
+                <td className="py-3 px-2 text-center text-sm font-bold text-amber-600 print:border-r print:border-slate-300">{row.summary.l}</td>
+                <td className="py-3 px-2 text-center text-sm font-bold text-rose-600 print:border-r print:border-slate-300">{row.summary.a}</td>
+                <td className="py-3 px-2 text-center text-sm font-bold text-slate-500 print:border-r print:border-slate-300">{row.summary.h}</td>
                 <td className="py-3 px-3 text-center text-sm font-bold text-slate-700">{row.summary.percentage}%</td>
               </tr>
             ))}
@@ -415,6 +452,11 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
             )}
           </tbody>
         </table>
+      </div>
+      
+      {/* Printable Footer */}
+      <div className="hidden print:block mt-8 pt-4 border-t border-slate-200 text-center text-[9px] text-slate-400 font-mono w-full">
+        <p>© 2026 National School System. All rights reserved. Generated securely on {new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</p>
       </div>
     </div>
   );
