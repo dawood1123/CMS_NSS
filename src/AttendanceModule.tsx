@@ -602,22 +602,10 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
         if (/^[A-Z0-9-]$/.test(char)) {
           e.preventDefault();
 
-          const ctx = contextRef.current;
-          const stuList = studentsRef.current;
-          const stfList = staffRef.current;
-          const limit = ctx === 'student' ? 12 : 7;
           const current = scanBufferRef.current;
-
-          // If buffer already has a valid ID, block further input
-          const isCurrentValid = ctx === 'student'
-            ? stuList.some(s => s.id === current)
-            : stfList.some(s => s.id === current);
-
-          if (isCurrentValid) return;
-
-          const next = (current + char).slice(0, limit);
+          const next = (current + char).slice(0, 15);
           scanBufferRef.current = next;
-          setScanValue(next); // mirrors to UI + triggers auto-scan effect
+          setScanValue(next);
         }
       }
     };
@@ -631,50 +619,15 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newVal = e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '');
-    const limit = context === 'student' ? 12 : 7;
-    const sanitizedVal = newVal.slice(0, limit);
-
-    // If previous value was already a valid complete ID, don't allow changing it to a longer value
-    const prevVal = scanValue;
-    const isPrevValid = context === 'student'
-      ? students.some(s => s.id === prevVal)
-      : staff.some(s => s.id === prevVal);
-
-    if (isPrevValid && sanitizedVal.length > prevVal.length) {
-      return;
-    }
-
-    setScanValue(sanitizedVal);
+    setScanValue(newVal);
+    scanBufferRef.current = newVal;
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') handleScan(scanValue);
-  };
-
-  // Auto-scan when typing
-  useEffect(() => {
-    const val = scanValue.trim().toUpperCase();
-    if (!val) return;
-
-    const isValid = context === 'student' 
-      ? students.some(s => s.id === val) 
-      : staff.some(s => s.id === val);
-      
-    const hasLongerMatches = context === 'student'
-      ? students.some(s => s.id.startsWith(val) && s.id !== val)
-      : staff.some(s => s.id.startsWith(val) && s.id !== val);
-
-    if (isValid && !hasLongerMatches) {
-      // Perfect match, no ambiguity, submit quickly
-      const timer = setTimeout(() => handleScan(val), 200);
-      return () => clearTimeout(timer);
-    } else if (isValid && hasLongerMatches) {
-      // Match found, but could be a prefix of another ID, wait longer
-      const timer = setTimeout(() => handleScan(val), 1200);
-      return () => clearTimeout(timer);
+    if (e.key === 'Enter') {
+      handleScan(scanValue);
     }
-    // If not a valid ID yet, wait for user to finish typing or press Enter.
-  }, [scanValue, handleScan, context, students, staff]);
+  };
 
   const handleContextSwitch = (ctx: Context) => {
     setContext(ctx);
