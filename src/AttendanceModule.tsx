@@ -355,6 +355,19 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
     return () => clearInterval(id);
   }, []);
 
+  // Listen for attendance updates from report module or profile
+  useEffect(() => {
+    const handleSync = (e: any) => {
+      if (e.detail?.records) {
+        setRecords(e.detail.records);
+      } else {
+        setRecords(loadRecords());
+      }
+    };
+    window.addEventListener('attendance_updated', handleSync);
+    return () => window.removeEventListener('attendance_updated', handleSync);
+  }, []);
+
   // Auto-focus on context switch
   useEffect(() => { inputRef.current?.focus(); }, [context]);
 

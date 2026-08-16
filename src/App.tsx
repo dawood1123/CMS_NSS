@@ -48,6 +48,7 @@ import {
   TrendingDown,
   X,
   XCircle,
+  Edit3,
 } from 'lucide-react';import { Student, FeePayment, Staff } from './types';
 import { ALL_MONTHS, INITIAL_STUDENTS, INITIAL_ALL_PAYMENTS } from './data';
 import AttendanceModule from './AttendanceModule';
@@ -179,6 +180,10 @@ const getStudentMonthlyAttendanceStats = (
     if (rec) {
       if (rec.status === 'PRESENT') presentDays++;
       else if (rec.status === 'LATE') lateDays++;
+      else if (rec.status === 'ABSENT') absentDays++;
+      else if (rec.status === 'LEAVE') {
+        // Excused leave, not marked absent
+      }
     } else {
       if (!isSunday && !isManualHoliday && dateObj <= today && (!startDate || dateObj >= startDate)) {
         absentDays++;
@@ -226,7 +231,7 @@ const getMonthlyDetailedLog = (
     day: number;
     dateStr: string;
     dayName: string;
-    status: 'PRESENT' | 'LATE' | 'ABSENT' | 'SUNDAY' | 'HOLIDAY' | 'FUTURE' | 'PRE_ADMISSION';
+    status: 'PRESENT' | 'LATE' | 'ABSENT' | 'SUNDAY' | 'HOLIDAY' | 'FUTURE' | 'PRE_ADMISSION' | 'LEAVE';
     time?: string;
   }> = [];
 
@@ -254,6 +259,10 @@ const getMonthlyDetailedLog = (
         dailyLogs.push({ day, dateStr, dayName, status: 'PRESENT', time: rec.time || (contextType === 'teacher' ? '07:45 AM' : '08:00 AM') });
       } else if (rec.status === 'LATE') {
         dailyLogs.push({ day, dateStr, dayName, status: 'LATE', time: rec.time || (contextType === 'teacher' ? '08:16 AM' : '08:35 AM') });
+      } else if (rec.status === 'ABSENT') {
+        dailyLogs.push({ day, dateStr, dayName, status: 'ABSENT' });
+      } else if (rec.status === 'LEAVE') {
+        dailyLogs.push({ day, dateStr, dayName, status: 'LEAVE', time: rec.time || 'Approved Leave' });
       } else {
         dailyLogs.push({ day, dateStr, dayName, status: 'PRESENT', time: rec.time });
       }
@@ -324,6 +333,17 @@ export default function App() {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [currentDashboardDate, setCurrentDashboardDate] = useState<string>(getTodayDateString());
   const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const [attendanceSyncVersion, setAttendanceSyncVersion] = useState(0);
+
+  // Cross-module live sync listener for attendance records
+  useEffect(() => {
+    const handleAttendanceSync = () => {
+      setAttendanceSyncVersion(v => v + 1);
+    };
+    window.addEventListener('attendance_updated', handleAttendanceSync);
+    return () => window.removeEventListener('attendance_updated', handleAttendanceSync);
+  }, []);
 
   // --- ATTENDANCE STATS FOR DASHBOARD ---
   const dashboardAttendanceStats = useMemo(() => {
@@ -416,7 +436,7 @@ export default function App() {
     }
     
     return { present, late, absent, holidaysCount, nextHolidayText };
-  }, [currentDashboardDate, students.length, activeTab]);
+  }, [currentDashboardDate, students.length, activeTab, attendanceSyncVersion]);
 
   useEffect(() => {
     const syncFullscreenState = () => {
@@ -5821,7 +5841,9 @@ export default function App() {
               <div className="p-5 space-y-4 overflow-y-auto flex-1">
                 {(() => {
                   const isStudent = selectedAttendanceMonthModal.personType === 'student';
-                  const personId = isStudent ? selectedStudentDetailed!.id : selectedStaffDetailed!.id;
+                  const person = isStudent ? selectedStudentDetailed! : selectedStaffDetailed!;
+                  const personId = person.id;
+                  const personName = person.name;
                   const startDateStr = isStudent ? selectedStudentDetailed!.admissionDate : selectedStaffDetailed!.joiningDate;
 
                   const logs = getMonthlyDetailedLog(
@@ -5835,7 +5857,37 @@ export default function App() {
                   const lCount = logs.filter(l => l.status === 'LATE').length;
                   const aCount = logs.filter(l => l.status === 'ABSENT').length;
                   const daysInMonth = logs.length;
-                  const filteredLogs = logs.filter(l => l.status === 'ABSENT' || l.status === 'LATE');
+
+                  const handleUpdateDayStatus = (dateStr: string, status: 'PRESENT' | 'LATE' | 'ABSENT' | 'CLEAR') => {
+                    let records: Record<string, any> = {};
+                    try {
+                      const raw = localStorage.getItem('attendance_records_v1');
+                      if (raw) records = JSON.parse(raw);
+                    } catch {}
+
+                    const key = `${personId}|${dateStr}|${selectedAttendanceMonthModal.personType}`;
+                    if (!records[dateStr]) records[dateStr] = {};
+
+                    if (status === 'CLEAR') {
+                      delete records[dateStr][key];
+                      delete records[dateStr][`${key}_name`];
+                      if (Object.keys(records[dateStr]).length === 0) delete records[dateStr];
+                    } else {
+                      records[dateStr][key] = {
+                        status,
+                        time: status === 'LATE' ? (isStudent ? '08:45 AM' : '08:20 AM') : (status === 'ABSENT' ? '-' : '08:00 AM')
+                      };
+                      records[dateStr][`${key}_name`] = personName;
+                    }
+
+                    localStorage.setItem('attendance_records_v1', JSON.stringify(records));
+                    window.dispatchEvent(new CustomEvent('attendance_updated', { detail: { records } }));
+                    setAttendanceSyncVersion(v => v + 1);
+                    setToastMessage({
+                      type: 'success',
+                      text: `Updated attendance for Day ${dateStr.split('-')[2]} to ${status === 'CLEAR' ? 'Unmarked' : status}`
+                    });
+                  };
 
                   return (
                     <>
@@ -5861,41 +5913,118 @@ export default function App() {
 
                       {/* Daily Log Table */}
                       <div className="space-y-2">
-                        <h4 className="text-xs font-bold text-[#1B2D5B] uppercase tracking-wider">Absent & Late Records Breakdown</h4>
-                        {filteredLogs.length === 0 ? (
-                          <div className="p-6 bg-emerald-50/80 border border-emerald-100 rounded-xl text-center text-emerald-800 text-xs font-semibold space-y-1">
-                            <div className="text-emerald-700 font-bold">✓ Perfect Record!</div>
-                            <p className="text-emerald-600 text-[11px] font-medium">No absentees or late records found for this month.</p>
-                          </div>
-                        ) : (
-                          <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden bg-white">
-                            {filteredLogs.map((log) => (
-                              <div key={log.day} className="p-3 flex items-center justify-between hover:bg-slate-50/80 transition-colors text-xs">
+                        <div className="flex items-center justify-between">
+                          <h4 className="text-xs font-bold text-[#1B2D5B] uppercase tracking-wider">
+                            Daily Attendance Breakdown & Interactive Controls
+                          </h4>
+                          <span className="text-[10px] text-slate-400 font-semibold">Click buttons to change status</span>
+                        </div>
+
+                        <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden bg-white max-h-96 overflow-y-auto">
+                          {logs.map((log) => {
+                            const isSpecial = log.status === 'SUNDAY' || log.status === 'HOLIDAY' || log.status === 'PRE_ADMISSION' || log.status === 'FUTURE';
+                            return (
+                              <div key={log.day} className={`p-3 flex items-center justify-between hover:bg-slate-50 transition-colors text-xs ${isSpecial ? 'bg-slate-50/50 opacity-75' : ''}`}>
                                 <div className="flex items-center space-x-3">
-                                  <span className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center font-bold font-mono text-slate-700 text-xs">
+                                  <span className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold font-mono text-xs ${
+                                    isSpecial ? 'bg-slate-200 text-slate-500' : 'bg-slate-100 text-slate-700'
+                                  }`}>
                                     {String(log.day).padStart(2, '0')}
                                   </span>
                                   <div>
-                                    <span className="font-semibold text-slate-800">{log.dayName}, {log.dateStr}</span>
+                                    <div className="font-semibold text-slate-800">{log.dayName}, {log.dateStr}</div>
+                                    <div className="text-[10px] text-slate-400">
+                                      {log.status === 'SUNDAY' ? 'Sunday Weekend' :
+                                       log.status === 'HOLIDAY' ? 'Official Holiday' :
+                                       log.status === 'PRE_ADMISSION' ? 'Pre-Admission Period' :
+                                       log.status === 'FUTURE' ? 'Upcoming Date' :
+                                       log.time ? `Marked at ${log.time}` : 'Standard School Day'}
+                                    </div>
                                   </div>
                                 </div>
 
-                                <div>
-                                  {log.status === 'LATE' && (
-                                    <span className="px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-300 rounded-full font-bold text-[11px] inline-flex items-center gap-1 shadow-2xs">
-                                      <Clock className="w-3.5 h-3.5 text-amber-600" /> Late • Marked at {log.time}
-                                    </span>
-                                  )}
-                                  {log.status === 'ABSENT' && (
-                                    <span className="px-2.5 py-1 bg-rose-50 text-rose-700 border border-rose-200 rounded-full font-bold text-[11px] inline-flex items-center gap-1">
-                                      <XCircle className="w-3.5 h-3.5 text-rose-600" /> Absent
-                                    </span>
+                                <div className="flex items-center gap-2">
+                                  <div>
+                                    {log.status === 'PRESENT' && (
+                                      <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full font-bold text-[11px] inline-flex items-center gap-1 shadow-2xs">
+                                        <Check className="w-3 h-3 text-emerald-600" /> Present
+                                      </span>
+                                    )}
+                                    {log.status === 'LATE' && (
+                                      <span className="px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-300 rounded-full font-bold text-[11px] inline-flex items-center gap-1 shadow-2xs">
+                                        <Clock className="w-3 h-3 text-amber-600" /> Late
+                                      </span>
+                                    )}
+                                    {log.status === 'ABSENT' && (
+                                      <span className="px-2.5 py-1 bg-rose-50 text-rose-700 border border-rose-200 rounded-full font-bold text-[11px] inline-flex items-center gap-1 shadow-2xs">
+                                        <XCircle className="w-3 h-3 text-rose-600" /> Absent
+                                      </span>
+                                    )}
+                                    {log.status === 'LEAVE' && (
+                                      <span className="px-2.5 py-1 bg-purple-50 text-purple-700 border border-purple-200 rounded-full font-bold text-[11px] inline-flex items-center gap-1 shadow-2xs">
+                                        Leave
+                                      </span>
+                                    )}
+                                    {isSpecial && (
+                                      <span className="px-2.5 py-1 bg-slate-100 text-slate-500 border border-slate-200 rounded-full font-bold text-[10px]">
+                                        {log.status}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  {!isSpecial && (
+                                    <div className="flex items-center gap-1 pl-2 border-l border-slate-100">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleUpdateDayStatus(log.dateStr, 'PRESENT')}
+                                        className={`w-6 h-6 rounded text-[10px] font-black transition-all cursor-pointer ${
+                                          log.status === 'PRESENT'
+                                            ? 'bg-emerald-600 text-white'
+                                            : 'bg-slate-100 text-slate-500 hover:bg-emerald-100 hover:text-emerald-800'
+                                        }`}
+                                        title="Mark Present"
+                                      >
+                                        P
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleUpdateDayStatus(log.dateStr, 'LATE')}
+                                        className={`w-6 h-6 rounded text-[10px] font-black transition-all cursor-pointer ${
+                                          log.status === 'LATE'
+                                            ? 'bg-amber-500 text-white'
+                                            : 'bg-slate-100 text-slate-500 hover:bg-amber-100 hover:text-amber-800'
+                                        }`}
+                                        title="Mark Late"
+                                      >
+                                        L
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleUpdateDayStatus(log.dateStr, 'ABSENT')}
+                                        className={`w-6 h-6 rounded text-[10px] font-black transition-all cursor-pointer ${
+                                          log.status === 'ABSENT'
+                                            ? 'bg-rose-600 text-white'
+                                            : 'bg-slate-100 text-slate-500 hover:bg-rose-100 hover:text-rose-800'
+                                        }`}
+                                        title="Mark Absent"
+                                      >
+                                        A
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleUpdateDayStatus(log.dateStr, 'CLEAR')}
+                                        className="w-6 h-6 rounded text-[10px] font-black bg-slate-100 text-slate-400 hover:bg-slate-200 hover:text-slate-700 transition-all cursor-pointer"
+                                        title="Reset / Clear"
+                                      >
+                                        ✕
+                                      </button>
+                                    </div>
                                   )}
                                 </div>
                               </div>
-                            ))}
-                          </div>
-                        )}
+                            );
+                          })}
+                        </div>
                       </div>
                     </>
                   );
