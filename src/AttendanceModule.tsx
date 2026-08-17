@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 
@@ -28,16 +28,6 @@ interface ScanRecord {
   status: 'PRESENT' | 'LATE';
   initials: string;
   scanKey: string;
-}
-
-interface LastScanned {
-  id: string;
-  name: string;
-  extraInfo: string;
-  time: string;
-  date: string;
-  status: AttendanceStatus;
-  initials: string;
 }
 
 import { Student, Staff } from './types';
@@ -331,12 +321,20 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
   const [scanValue, setScanValue] = useState('');
   const [settings, setSettings] = useState<AttendanceSettings>(loadSettings);
   const [records, setRecords] = useState<RecordsMap>(loadRecords);
-  const [lastScanned, setLastScanned] = useState<LastScanned | null>(null);
+  const [scanFeedback, setScanFeedback] = useState<{ type: 'success' | 'warning' | 'error'; text: string } | null>(null);
   const [last5Student, setLast5Student] = useState<ScanRecord[]>([]);
   const [last5Teacher, setLast5Teacher] = useState<ScanRecord[]>([]);
   const [showSettings, setShowSettings] = useState(false);
   const [currentTime, setCurrentTime] = useState(new Date());
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // Auto-dismiss scan feedback banner
+  useEffect(() => {
+    if (scanFeedback) {
+      const timer = setTimeout(() => setScanFeedback(null), 3500);
+      return () => clearTimeout(timer);
+    }
+  }, [scanFeedback]);
 
   // Camera state & refs
   const [isCameraActive, setIsCameraActive] = useState(false);
@@ -392,6 +390,23 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
   const windowStatus = getWindowStatus();
   const isClosed = windowStatus === 'CLOSED';
 
+  // Compute live today's stats for current context
+  const todayStats = useMemo(() => {
+    const dateRecords = records[today] || {};
+    let present = 0;
+    let late = 0;
+    Object.keys(dateRecords).forEach(k => {
+      if (k.endsWith(`|${context}`)) {
+        const r = dateRecords[k];
+        if (r && typeof r === 'object') {
+          if (r.status === 'PRESENT') present++;
+          else if (r.status === 'LATE') late++;
+        }
+      }
+    });
+    return { present, late };
+  }, [records, today, context]);
+
   const handleScan = useCallback((rawId: string) => {
     const id = rawId.trim().toUpperCase();
     if (!id) return;
@@ -401,12 +416,12 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
     scanBufferRef.current = '';
 
     if (holiday) {
-      setLastScanned({ id, name: 'Holiday', extraInfo: '', time: formatTime(new Date()), date: today, status: 'HOLIDAY', initials: '' });
+      setScanFeedback({ type: 'warning', text: 'Holiday today — attendance scanning is disabled.' });
       return;
     }
 
     if (isClosed) {
-      setLastScanned({ id, name: 'Window Closed', extraInfo: '', time: formatTime(new Date()), date: today, status: 'CLOSED', initials: '' });
+      setScanFeedback({ type: 'warning', text: 'Attendance window is closed for today.' });
       return;
     }
 
@@ -415,8 +430,7 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
 
     if (dateRecords[dayKey]) {
       const nm = (dateRecords[`${dayKey}_name`] as string) || id;
-      setLastScanned({ id, name: nm, extraInfo: '', time: formatTime(new Date()), date: today, status: 'ALREADY_MARKED', initials: getInitials(nm) });
-      setTimeout(() => setLastScanned(null), 2500);
+      setScanFeedback({ type: 'warning', text: `Already Marked: ${nm} (${id}) is already recorded for today.` });
       return;
     }
 
@@ -433,7 +447,7 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
     }
 
     if (!found) {
-      setLastScanned({ id, name: 'Not Found', extraInfo: `Scanned ID: ${id}`, time: formatTime(new Date()), date: today, status: 'NOT_FOUND', initials: '?' });
+      setScanFeedback({ type: 'error', text: `ID Not Found: "${id}" is not registered in ${context === 'student' ? 'students' : 'staff'} database.` });
       return;
     }
 
@@ -447,13 +461,23 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
     setRecords(newRecords);
     saveRecords(newRecords);
 
-    setLastScanned({ id, name: personName, extraInfo, time: timeStr, date: formatDate(new Date()), status, initials: getInitials(personName) });
+    // Dispatch custom event for real-time live sync across other modules & dashboard
+    window.dispatchEvent(new CustomEvent('attendance_updated', { detail: { records: newRecords } }));
+
+    // Visual pulse feedback
+    setJustScanned(true);
+    setTimeout(() => setJustScanned(false), 800);
+
+    setScanFeedback({
+      type: 'success',
+      text: `✓ Marked ${personName} (${id}) as ${status} at ${timeStr}`
+    });
 
     const newRecord: ScanRecord = { id, name: personName, extraInfo, time: timeStr, status, initials: getInitials(personName), scanKey: dayKey };
     if (context === 'student') {
-      setLast5Student(prev => [newRecord, ...prev].slice(0, 5));
+      setLast5Student(prev => [newRecord, ...prev].slice(0, 10));
     } else {
-      setLast5Teacher(prev => [newRecord, ...prev].slice(0, 5));
+      setLast5Teacher(prev => [newRecord, ...prev].slice(0, 10));
     }
   }, [holiday, isClosed, records, context, today, windowStatus, students, staff]);
 
@@ -645,7 +669,6 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
   const handleContextSwitch = (ctx: Context) => {
     setContext(ctx);
     setScanValue('');
-    setLastScanned(null);
   };
 
   const handleSaveSettings = (s: AttendanceSettings) => {
@@ -660,31 +683,13 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
   const winStatusColor = windowStatus === 'PRESENT' ? 'text-emerald-600' : windowStatus === 'LATE' ? 'text-amber-600' : 'text-rose-600';
   const winStatusLabel = windowStatus === 'PRESENT' ? 'PRESENT' : windowStatus === 'LATE' ? 'LATE' : 'CLOSED';
 
-  const cardBorderColor =
-    !lastScanned ? 'border-l-slate-300' :
-    lastScanned.status === 'PRESENT' ? 'border-l-emerald-500' :
-    lastScanned.status === 'LATE' ? 'border-l-amber-500' :
-    lastScanned.status === 'ALREADY_MARKED' ? 'border-l-blue-500' :
-    lastScanned.status === 'NOT_FOUND' ? 'border-l-rose-500' :
-    'border-l-slate-300';
-
-  const cardBg =
-    !lastScanned ? 'bg-white' :
-    lastScanned.status === 'PRESENT' ? 'bg-[#F2FBF5]' :
-    lastScanned.status === 'LATE' ? 'bg-[#FFFBF2]' :
-    lastScanned.status === 'ALREADY_MARKED' ? 'bg-[#F2F7FB]' :
-    lastScanned.status === 'NOT_FOUND' ? 'bg-[#FCF2F2]' :
-    'bg-white';
-
-  const avatarColor = lastScanned ? getAvatarColor(lastScanned.name) : { bg: '#F4F6FB', text: '#1B2D5B' };
-
   return (
     <div className="space-y-5">
       {/* ── Page Header ─────────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h2 className="text-lg font-bold text-[#1B2D5B] tracking-tight">Mark Attendance</h2>
-          <p className="text-xs text-slate-400 mt-0.5 font-medium">Scan or enter ID to record attendance for today</p>
+          <p className="text-xs text-slate-400 mt-0.5 font-medium">Fast background attendance scanner for students and staff</p>
         </div>
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2 bg-white border border-slate-100 rounded-xl px-4 py-2 shadow-sm">
@@ -735,238 +740,124 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
         </motion.div>
       )}
 
-      {/* ── Main Grid: Left (Controls) | Right (Result Card) ─────────────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-5 items-stretch">
-
-        {/* LEFT COLUMN */}
-        <div className="lg:col-span-2 space-y-4">
-
-          {/* Context Toggle */}
-          <div className="bg-white border border-slate-100 rounded-xl shadow-sm p-1.5 flex gap-1.5">
-            {(['student', 'teacher'] as Context[]).map(ctx => (
-              <button key={ctx}
-                id={`toggle-${ctx}-btn`}
-                onClick={() => handleContextSwitch(ctx)}
-                className={`flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-bold transition-all duration-200 cursor-pointer ${
-                  context === ctx ? 'bg-[#1B2D5B] text-white shadow-md' : 'text-slate-500 hover:bg-slate-50'
-                }`}>
-                {ctx === 'student' ? (
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 14l9-5-9-5-9 5 9 5z" />
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 14l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14z" />
-                  </svg>
-                ) : (
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                  </svg>
-                )}
-                {ctx === 'student' ? 'Student' : 'Teacher'}
-              </button>
-            ))}
-          </div>
-
-          {/* Scan Input Card */}
-          <div className="bg-white border border-slate-100 rounded-xl shadow-sm p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-bold text-slate-800 text-sm">
-                  Scan {context === 'student' ? 'Student' : 'Teacher'} ID
-                </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Use physical USB scanner / type ID below
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-4">
-              <div className="relative">
-                <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8H3m2 8H3m18-8h.01M5 16H3" />
-                  </svg>
-                </div>
-                <input
-                  ref={inputRef}
-                  id="attendance-scan-input"
-                  type="text"
-                  value={scanValue}
-                  onChange={handleInputChange}
-                  onKeyDown={handleKeyDown}
-                  onBlur={() => {
-                    // Auto-refocus so scanner always works even if user clicks elsewhere on the page
-                    if (!holiday && !isClosed && !showSettings) {
-                      setTimeout(() => inputRef.current?.focus(), 10);
-                    }
-                  }}
-                  disabled={holiday || isClosed}
-                  maxLength={context === 'student' ? 12 : 7}
-                  placeholder={
-                    holiday ? 'Scanning disabled (Holiday)' :
-                    isClosed ? 'Window closed' :
-                    `Scan or Enter ${context === 'student' ? 'Student' : 'Teacher'} ID...`
-                  }
-                  className={`w-full pl-10 pr-4 py-3 rounded-xl border text-sm font-mono tracking-wider transition-all focus:outline-none ${
-                    holiday || isClosed
-                      ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
-                      : 'border-[#1B2D5B]/30 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] text-slate-800'
-                  }`}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Time Info Cards */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="bg-white border border-slate-100 rounded-xl shadow-sm p-4">
-              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Current Time</p>
-              <p className="font-bold text-[#1B2D5B] text-base font-mono mt-1 tabular-nums">{formatTime(currentTime)}</p>
-              <p className="text-[10px] text-slate-400 font-medium mt-0.5">{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p>
-            </div>
-            <div className="bg-white border border-slate-100 rounded-xl shadow-sm p-4">
-              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Attendance Window</p>
-              <p className={`font-bold text-sm mt-1 uppercase ${winStatusColor}`}>{winStatusLabel}</p>
-              <p className="text-[10px] text-slate-500 font-medium mt-0.5">{fmt12(winStart)} – {fmt12(winEnd)}</p>
-              <p className="text-[10px] text-slate-400 mt-0.5">Late till {fmt12(settings.lateUntil)}</p>
-            </div>
-          </div>
+      {/* ── Main Scan Bar & Context Switcher ──────────────────────────────────── */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {/* Context Toggle */}
+        <div className="bg-white border border-slate-100 rounded-xl shadow-sm p-1.5 flex gap-1.5">
+          {(['student', 'teacher'] as Context[]).map(ctx => (
+            <button
+              key={ctx}
+              id={`toggle-${ctx}-btn`}
+              onClick={() => handleContextSwitch(ctx)}
+              className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-lg text-sm font-bold transition-all duration-200 cursor-pointer ${
+                context === ctx ? 'bg-[#1B2D5B] text-white shadow-md' : 'text-slate-500 hover:bg-slate-50'
+              }`}
+            >
+              {ctx === 'student' ? (
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 14l9-5-9-5-9 5 9 5z" />
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 14l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14z" />
+                </svg>
+              ) : (
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                </svg>
+              )}
+              {ctx === 'student' ? 'Student' : 'Teacher'}
+            </button>
+          ))}
         </div>
 
-        {/* RIGHT COLUMN: Scan Result Card */}
-        <div className="lg:col-span-3 h-full">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={lastScanned ? `${lastScanned.id}-${lastScanned.time}` : 'empty'}
-              initial={{ opacity: 0, scale: 0.97, y: 8 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.97 }}
-              transition={{ duration: 0.25 }}
-              className={`relative border border-slate-100 rounded-2xl shadow-sm overflow-hidden h-full min-h-[300px] flex flex-col border-l-[6px] ${cardBorderColor} ${cardBg}`}
-            >
-              {/* Background Wave Watermark */}
-              <div className="absolute right-0 bottom-0 pointer-events-none opacity-[0.03]">
-                <svg width="300" height="300" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
-                  <path fill="#000000" d="M43.9,-75.7C57,-69.1,67.8,-57.4,75.4,-44.2C83,-31,87.4,-15.5,88.1,0.4C88.8,16.3,85.8,32.6,77.7,46.5C69.6,60.4,56.4,71.9,41.9,80.5C27.4,89.1,11.6,94.8,-3.7,101.4C-19.1,108,-34.1,115.6,-46.8,109.8C-59.5,104,-69.9,84.8,-79.1,68.4C-88.3,52,-96.3,38.4,-97.7,24.3C-99.1,10.2,-93.9,-4.4,-85.9,-16.3C-77.9,-28.2,-67,-37.4,-56,-45.5C-45,-53.6,-33.9,-60.6,-22.1,-67.2C-10.3,-73.8,2.2,-80,15.1,-79.6C28,-79.2,41,-72.2,43.9,-75.7Z" transform="translate(100 100) scale(1.2)" />
-                </svg>
-              </div>
+        {/* Scan Input Box */}
+        <div className="md:col-span-2 bg-white border border-slate-100 rounded-xl shadow-sm p-2 flex items-center gap-3">
+          <div className="relative flex-1">
+            <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8H3m2 8H3m18-8h.01M5 16H3" />
+              </svg>
+            </div>
+            <input
+              ref={inputRef}
+              id="attendance-scan-input"
+              type="text"
+              value={scanValue}
+              onChange={handleInputChange}
+              onKeyDown={handleKeyDown}
+              onBlur={() => {
+                if (!holiday && !isClosed && !showSettings) {
+                  setTimeout(() => inputRef.current?.focus(), 10);
+                }
+              }}
+              disabled={holiday || isClosed}
+              maxLength={context === 'student' ? 12 : 7}
+              placeholder={
+                holiday
+                  ? 'Scanning disabled (Holiday)'
+                  : isClosed
+                  ? 'Attendance window closed'
+                  : `Scan USB Barcode / QR Code or Type ${context === 'student' ? 'Student' : 'Teacher'} ID...`
+              }
+              className={`w-full pl-11 pr-4 py-2.5 rounded-lg border text-sm font-mono font-bold tracking-wider transition-all focus:outline-none ${
+                holiday || isClosed
+                  ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                  : justScanned
+                  ? 'border-emerald-500 bg-emerald-50 text-emerald-900 ring-2 ring-emerald-200'
+                  : 'border-[#1B2D5B]/30 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] text-slate-800'
+              }`}
+            />
+          </div>
+          <div className="flex items-center gap-2 pr-2">
+            <span className="flex h-2.5 w-2.5 relative">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+            </span>
+            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider hidden sm:inline">Scanner Active</span>
+          </div>
+        </div>
+      </div>
 
-              {/* Card Header */}
-              <div className="relative z-10 flex items-center justify-between px-8 pt-8 pb-4">
-                <div className="flex items-center gap-3">
-                  {lastScanned && (lastScanned.status === 'PRESENT' || lastScanned.status === 'LATE') ? (
-                    <div className={`flex items-center justify-center w-6 h-6 rounded-full text-white ${lastScanned.status === 'PRESENT' ? 'bg-emerald-500' : 'bg-amber-500'}`}>
-                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                      </svg>
-                    </div>
-                  ) : lastScanned?.status === 'NOT_FOUND' ? (
-                    <div className="flex items-center justify-center w-6 h-6 rounded-full bg-rose-500 text-white font-bold text-sm">!</div>
-                  ) : (
-                    <div className="flex items-center justify-center w-6 h-6 rounded-full bg-slate-300 text-white">
-                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                    </div>
-                  )}
-                  <span className="text-sm font-black text-slate-800 tracking-wider">LAST SCANNED PERSON</span>
-                </div>
-                {lastScanned && (
-                  <>
-                    {(lastScanned.status === 'PRESENT' || lastScanned.status === 'LATE') && (
-                      <span className={`px-4 py-1.5 rounded-full text-xs font-bold uppercase tracking-widest ${
-                        lastScanned.status === 'PRESENT'
-                          ? 'bg-emerald-100/50 text-emerald-600'
-                          : 'bg-amber-100/50 text-amber-600'
-                      }`}>{lastScanned.status}</span>
-                    )}
-                    {lastScanned.status === 'NOT_FOUND' && (
-                      <span className="px-4 py-1.5 rounded-full text-xs font-bold uppercase tracking-widest bg-rose-100/50 text-rose-600">Not Found</span>
-                    )}
-                    {lastScanned.status === 'ALREADY_MARKED' && (
-                      <span className="px-4 py-1.5 rounded-full text-xs font-bold uppercase tracking-widest bg-blue-100/50 text-blue-600">Already Marked</span>
-                    )}
-                  </>
-                )}
-              </div>
+      {/* Non-intrusive Feedback Banner */}
+      <AnimatePresence>
+        {scanFeedback && (
+          <motion.div
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            className={`p-3 rounded-xl border text-xs font-semibold flex items-center justify-between shadow-2xs ${
+              scanFeedback.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : scanFeedback.type === 'warning'
+                ? 'bg-amber-50 border-amber-200 text-amber-800'
+                : 'bg-rose-50 border-rose-200 text-rose-800'
+            }`}
+          >
+            <span>{scanFeedback.text}</span>
+            <button onClick={() => setScanFeedback(null)} className="text-current opacity-60 hover:opacity-100 cursor-pointer font-bold px-1">✕</button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-              {/* Card Body */}
-              <div className="relative z-10 flex-1 flex items-center px-8 pt-4 pb-10 gap-10">
-                {!lastScanned ? (
-                  <div className="flex-1 flex flex-col items-center justify-center text-center py-10 gap-4">
-                    <div className="w-24 h-24 rounded-full bg-slate-100/50 border-4 border-white flex items-center justify-center shadow-sm">
-                      <svg className="w-10 h-10 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8H3m2 8H3m18-8h.01M5 16H3" />
-                      </svg>
-                    </div>
-                    <div>
-                      <p className="text-slate-500 font-bold text-base">Awaiting Scan</p>
-                      <p className="text-slate-400 text-sm mt-1">Scan an ID card or type an ID above</p>
-                    </div>
-                  </div>
-                ) : lastScanned.status === 'NOT_FOUND' ? (
-                  <div className="flex-1 flex flex-col items-center justify-center text-center py-10 gap-4">
-                    <div className="w-24 h-24 rounded-full bg-rose-100/50 border-4 border-white flex items-center justify-center text-4xl font-black text-rose-500 shadow-sm">?</div>
-                    <div>
-                      <p className="font-black text-slate-800 text-2xl">ID Not Found</p>
-                      <p className="text-rose-500 text-base font-mono font-bold mt-2">{lastScanned.id}</p>
-                      <p className="text-slate-500 text-sm mt-1">This ID is not registered in the system</p>
-                    </div>
-                  </div>
-                ) : lastScanned.status === 'ALREADY_MARKED' ? (
-                  <div className="flex-1 flex flex-col items-center justify-center text-center py-10 gap-4">
-                    <div className="w-24 h-24 rounded-full bg-blue-100/50 border-4 border-white flex items-center justify-center shadow-sm">
-                      <svg className="w-12 h-12 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                    </div>
-                    <div>
-                      <p className="font-black text-slate-800 text-2xl">Already Marked</p>
-                      <p className="text-blue-500 text-base font-mono font-bold mt-2">{lastScanned.id}</p>
-                      <p className="text-slate-500 text-sm mt-1">Attendance already recorded for today</p>
-                    </div>
-                  </div>
-                ) : lastScanned.status === 'HOLIDAY' || lastScanned.status === 'CLOSED' ? (
-                  <div className="flex-1 flex flex-col items-center justify-center text-center py-10 gap-4">
-                    <div className="w-24 h-24 rounded-full bg-slate-100/50 border-4 border-white flex items-center justify-center text-4xl shadow-sm">
-                      {lastScanned.status === 'HOLIDAY' ? '🎉' : '🔒'}
-                    </div>
-                    <p className="font-black text-slate-800 text-2xl">
-                      {lastScanned.status === 'HOLIDAY' ? 'Holiday — Scanning Disabled' : 'Window Closed'}
-                    </p>
-                  </div>
-                ) : (
-                  <>
-                    <div className="shrink-0 flex items-center justify-center">
-                      <div className="w-[140px] h-[140px] rounded-full bg-[#1B2D5B]/10 border-[6px] border-white flex flex-col items-center justify-end overflow-hidden shadow-sm relative pt-4">
-                        <div className="w-12 h-12 rounded-full bg-[#1B2D5B] mb-1 z-10"></div>
-                        <div className="w-[120px] h-16 bg-[#1B2D5B] rounded-t-full z-10"></div>
-                      </div>
-                    </div>
-                    <div className="flex-1 space-y-4 pt-2">
-                      <h3 className="font-black text-[#1B2D5B] text-2xl tracking-tight">{lastScanned.name}</h3>
-                      <div className="space-y-3 text-sm text-slate-700">
-                        <div className="flex items-center gap-2">
-                          <span className="w-24">ID:</span>
-                          <span className="font-mono text-slate-600">{lastScanned.id}</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="w-24">{context === 'student' ? 'Class:' : 'Role:'}</span>
-                          <span className="text-slate-600">{lastScanned.extraInfo.split('-')[0].trim()}</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="w-24">Scan Time:</span>
-                          <span className="font-bold text-slate-800">{lastScanned.time}</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="w-24">Date:</span>
-                          <span className="text-slate-600">{lastScanned.date}</span>
-                        </div>
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
-            </motion.div>
-          </AnimatePresence>
+      {/* ── 4 Session Overview Stat Cards ────────────────────────────────────── */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="bg-white border border-slate-100 rounded-xl shadow-sm p-4">
+          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Current Time</p>
+          <p className="font-bold text-[#1B2D5B] text-base font-mono mt-1 tabular-nums">{formatTime(currentTime)}</p>
+          <p className="text-[10px] text-slate-400 font-medium mt-0.5">{new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</p>
+        </div>
+        <div className="bg-white border border-slate-100 rounded-xl shadow-sm p-4">
+          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Window Status</p>
+          <p className={`font-bold text-base mt-1 uppercase ${winStatusColor}`}>{winStatusLabel}</p>
+          <p className="text-[10px] text-slate-500 font-medium mt-0.5">{fmt12(winStart)} – {fmt12(winEnd)} (Late till {fmt12(settings.lateUntil)})</p>
+        </div>
+        <div className="bg-white border border-slate-100 rounded-xl shadow-sm p-4">
+          <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-wider">Present Today</p>
+          <p className="font-bold text-emerald-600 text-base font-mono mt-1">{todayStats.present}</p>
+          <p className="text-[10px] text-slate-400 mt-0.5">{context === 'student' ? 'Students on time' : 'Staff on time'}</p>
+        </div>
+        <div className="bg-white border border-slate-100 rounded-xl shadow-sm p-4">
+          <p className="text-[10px] font-bold text-amber-600 uppercase tracking-wider">Late Today</p>
+          <p className="font-bold text-amber-600 text-base font-mono mt-1">{todayStats.late}</p>
+          <p className="text-[10px] text-slate-400 mt-0.5">{context === 'student' ? 'Students late' : 'Staff late'}</p>
         </div>
       </div>
 
