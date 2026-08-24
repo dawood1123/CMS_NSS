@@ -2308,6 +2308,16 @@ export default function App() {
             </div>
           </div>
         </div>
+
+        {/* Developer Branding Footer */}
+        <div className="mx-4 mb-3 pt-2.5 border-t border-white/10 text-center">
+          <p className="text-[10px] text-white/60 font-medium tracking-wide">
+            Developed by <span className="text-white/90 font-semibold">Apex IT Solutions</span>
+          </p>
+          <p className="text-[9.5px] text-white/50 font-mono mt-0.5 tracking-wider">
+            04349125442
+          </p>
+        </div>
       </aside>
 
       {/* MAIN VIEWPORT WRAPPER */}
@@ -4019,6 +4029,10 @@ export default function App() {
                         <strong className="text-emerald-900">SMS alert scheduled:</strong> A payment receipt notice will be dispatched instantly to the parent mobile number <strong className="font-mono font-bold">{receiptPreview.student.parentMobile}</strong> upon actual submission.
                       </p>
                     </div>
+
+                    <div className="text-center pt-2 text-[9px] text-slate-400 font-medium">
+                      Developed by Apex IT Solutions, 04349125442
+                    </div>
                   </div>
                 </motion.div>
               )}
@@ -5059,6 +5073,11 @@ export default function App() {
                       </table>
                     </div>
                   </div>
+
+                  <div className="mt-4 pt-3 border-t border-dashed border-slate-200 text-center text-[10px] text-slate-500 space-y-1">
+                    <p className="text-[9px] text-slate-400">© 2026 National School System. All rights reserved.</p>
+                    <p className="text-[8.5px] text-slate-400 font-medium">Developed by Apex IT Solutions, 04349125442</p>
+                  </div>
                 </div>
               ) : (
                 /* Single Slip receipt layout */
@@ -5128,10 +5147,11 @@ export default function App() {
 
               {/* Bottom legal notice */}
               {!printReceiptData.historyOnly && (
-                <div className="mt-5 pt-3 border-t border-dashed border-slate-200 text-center text-[10px] text-slate-450 text-slate-500 space-y-1.5 leading-normal">
+                <div className="mt-5 pt-3 border-t border-dashed border-slate-200 text-center text-[10px] text-slate-450 text-slate-500 space-y-1 leading-normal">
                   <p className="font-semibold text-emerald-700 uppercase tracking-tight">✓ SMS Receipt dispatched to mobile No: {printReceiptData.historyOnly ? printReceiptData.student.parentMobile : printReceiptData.parentMobile}</p>
                   <p>This is an electronically generated secured receipt statement and does not require signatures.</p>
                   <p className="text-[9px] text-slate-400">© 2026 National School System. All rights reserved.</p>
+                  <p className="text-[8.5px] text-slate-400 font-medium">Developed by Apex IT Solutions, 04349125442</p>
                 </div>
               )}
 
@@ -5792,6 +5812,7 @@ export default function App() {
 
           <div className="mt-8 pt-4 border-t border-slate-200 text-center text-[9px] text-slate-400 font-mono">
             <p>© 2026 National School System. All rights reserved. Generated securely on {getTodayDisplayString()}</p>
+            <p className="mt-1 text-[8.5px] font-sans font-medium text-slate-500">Developed by Apex IT Solutions, 04349125442</p>
           </div>
         </div>
       )}
