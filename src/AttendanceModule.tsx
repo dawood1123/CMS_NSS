@@ -641,6 +641,15 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
 
           const current = scanBufferRef.current;
           const next = (current + char).slice(0, 15);
+
+          // Auto-mark attendance immediately when 6 digits are entered
+          if (next.length === 6 && /^\d{6}$/.test(next)) {
+            scanBufferRef.current = '';
+            setScanValue('');
+            handleScanRef.current(next);
+            return;
+          }
+
           scanBufferRef.current = next;
           setScanValue(next);
         }
@@ -656,6 +665,15 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newVal = e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '');
+
+    // Auto-mark attendance immediately when 6 digits are entered
+    if (newVal.length === 6 && /^\d{6}$/.test(newVal)) {
+      setScanValue('');
+      scanBufferRef.current = '';
+      handleScan(newVal);
+      return;
+    }
+
     setScanValue(newVal);
     scanBufferRef.current = newVal;
   };
