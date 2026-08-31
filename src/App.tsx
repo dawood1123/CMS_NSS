@@ -603,25 +603,7 @@ export default function App() {
     }, 600);
   };
 
-  const handleQuickLogin = (role: 'super_admin' | 'regular_admin') => {
-    setLoginError('');
-    setIsLoggingIn(true);
 
-    setTimeout(() => {
-      if (role === 'super_admin') {
-        const session = { email: 'superadmin@national.edu', role: 'super_admin' as const };
-        localStorage.setItem('khyber_academy_session', JSON.stringify(session));
-        setCurrentUser(session);
-        setToastMessage({ type: 'success', text: 'Logged in as Super Admin (Demonstration Mode)' });
-      } else {
-        const session = { email: 'admin@national.edu', role: 'regular_admin' as const };
-        localStorage.setItem('khyber_academy_session', JSON.stringify(session));
-        setCurrentUser(session);
-        setToastMessage({ type: 'success', text: 'Logged in as Regular Admin (Demonstration Mode)' });
-      }
-      setIsLoggingIn(false);
-    }, 400);
-  };
 
   // Student detail state (Window 3 sub-navigation)
   const [selectedStudentDetailId, setSelectedStudentDetailId] = useState<string | null>(null);
@@ -2027,60 +2009,7 @@ export default function App() {
               </button>
             </form>
 
-            <div className="relative my-4 flex items-center justify-center">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-slate-100" />
-              </div>
-              <span className="relative bg-white px-3 text-[10px] text-slate-400 font-bold uppercase tracking-widest">Demonstration Accounts</span>
-            </div>
 
-            <div className="space-y-3">
-              {/* Super Admin demo info card */}
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-left font-medium space-y-2.5 shadow-sm">
-                <div className="flex justify-between items-center border-b border-slate-200/50 pb-1.5">
-                  <div className="flex items-center gap-1.5 font-bold text-slate-700 uppercase tracking-tight">
-                    <ShieldCheck className="w-4 h-4 text-emerald-600" /> Super Admin
-                  </div>
-                  <span className="px-1.5 py-0.5 bg-emerald-150 text-emerald-800 text-[9px] font-bold uppercase rounded font-mono select-none">
-                    ALL ACCESS
-                  </span>
-                </div>
-                <div className="space-y-1 font-mono text-[11px] text-slate-600 leading-relaxed">
-                  <div>Email: <strong className="text-slate-800">superadmin@national.edu</strong></div>
-                  <div>Password: <strong className="text-slate-800">superpassword123</strong></div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleQuickLogin('super_admin')}
-                  className="w-full py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg font-bold text-[10px] uppercase tracking-wider duration-100 transition-all cursor-pointer shadow-xs"
-                >
-                  Quick Sign In (Super Admin)
-                </button>
-              </div>
-
-              {/* Regular Admin demo info card */}
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-left font-medium space-y-2.5 shadow-sm">
-                <div className="flex justify-between items-center border-b border-slate-200/50 pb-1.5">
-                  <div className="flex items-center gap-1.5 font-bold text-slate-700 uppercase tracking-tight">
-                    <ShieldCheck className="w-4 h-4 text-[#1B2D5B]" /> Regular Admin
-                  </div>
-                  <span className="px-1.5 py-0.5 bg-blue-100 text-[#1B2D5B] text-[9px] font-bold uppercase rounded font-mono select-none">
-                    VIEW ONLY (NO WRITE)
-                  </span>
-                </div>
-                <div className="space-y-1 font-mono text-[11px] text-slate-600 leading-relaxed">
-                  <div>Email: <strong className="text-slate-800 font-bold">admin@national.edu</strong></div>
-                  <div>Password: <strong className="text-slate-800 font-bold">adminpassword123</strong></div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleQuickLogin('regular_admin')}
-                  className="w-full py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-lg font-bold text-[10px] uppercase tracking-wider duration-100 transition-all cursor-pointer shadow-xs"
-                >
-                  Quick Sign In (Regular Admin)
-                </button>
-              </div>
-            </div>
           </div>
         </motion.div>
       </div>
