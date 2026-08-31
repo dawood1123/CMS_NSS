@@ -830,7 +830,7 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
           })}
         </p>
         <p className="mt-1 text-[8.5px] font-sans font-medium text-slate-500">
-          Developed by Apex IT Solutions, 04349125442
+          Developed by Apex IT Solutions, 034349125442
         </p>
       </div>
 
