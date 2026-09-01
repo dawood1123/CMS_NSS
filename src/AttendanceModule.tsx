@@ -30,6 +30,16 @@ interface ScanRecord {
   scanKey: string;
 }
 
+interface LastScanned {
+  id: string;
+  name: string;
+  extraInfo: string;
+  time: string;
+  date: string;
+  status: AttendanceStatus | 'NOT_FOUND' | 'ALREADY_MARKED';
+  initials: string;
+}
+
 import { Student, Staff } from './types';
 
 // Helpers
@@ -322,6 +332,7 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
   const [settings, setSettings] = useState<AttendanceSettings>(loadSettings);
   const [records, setRecords] = useState<RecordsMap>(loadRecords);
   const [scanFeedback, setScanFeedback] = useState<{ type: 'success' | 'warning' | 'error'; text: string } | null>(null);
+  const [lastScanned, setLastScanned] = useState<LastScanned | null>(null);
   const [last5Student, setLast5Student] = useState<ScanRecord[]>([]);
   const [last5Teacher, setLast5Teacher] = useState<ScanRecord[]>([]);
   const [showSettings, setShowSettings] = useState(false);
@@ -416,11 +427,13 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
     scanBufferRef.current = '';
 
     if (holiday) {
+      setLastScanned({ id, name: 'Holiday Today', extraInfo: '', time: formatTime(new Date()), date: today, status: 'CLOSED', initials: '🏖' });
       setScanFeedback({ type: 'warning', text: 'Holiday today — attendance scanning is disabled.' });
       return;
     }
 
     if (isClosed) {
+      setLastScanned({ id, name: 'Window Closed', extraInfo: '', time: formatTime(new Date()), date: today, status: 'CLOSED', initials: '🔒' });
       setScanFeedback({ type: 'warning', text: 'Attendance window is closed for today.' });
       return;
     }
@@ -430,6 +443,7 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
 
     if (dateRecords[dayKey]) {
       const nm = (dateRecords[`${dayKey}_name`] as string) || id;
+      setLastScanned({ id, name: nm, extraInfo: '', time: formatTime(new Date()), date: today, status: 'ALREADY_MARKED', initials: getInitials(nm) });
       setScanFeedback({ type: 'warning', text: `Already Marked: ${nm} (${id}) is already recorded for today.` });
       return;
     }
@@ -447,12 +461,15 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
     }
 
     if (!found) {
+      setLastScanned({ id, name: 'ID Not Registered', extraInfo: '', time: formatTime(new Date()), date: today, status: 'NOT_FOUND', initials: '?' });
       setScanFeedback({ type: 'error', text: `ID Not Found: "${id}" is not registered in ${context === 'student' ? 'students' : 'staff'} database.` });
       return;
     }
 
     const status: 'PRESENT' | 'LATE' = windowStatus as 'PRESENT' | 'LATE';
     const timeStr = formatTime(new Date());
+
+    setLastScanned({ id, name: personName, extraInfo, time: timeStr, date: today, status, initials: getInitials(personName) });
 
     const newRecords = { ...records };
     if (!newRecords[today]) newRecords[today] = {};
@@ -687,6 +704,7 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
   const handleContextSwitch = (ctx: Context) => {
     setContext(ctx);
     setScanValue('');
+    setLastScanned(null);
   };
 
   const handleSaveSettings = (s: AttendanceSettings) => {
@@ -700,6 +718,20 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
   const winEnd = context === 'student' ? settings.studentWindowEnd : settings.teacherWindowEnd;
   const winStatusColor = windowStatus === 'PRESENT' ? 'text-emerald-600' : windowStatus === 'LATE' ? 'text-amber-600' : 'text-rose-600';
   const winStatusLabel = windowStatus === 'PRESENT' ? 'PRESENT' : windowStatus === 'LATE' ? 'LATE' : 'CLOSED';
+
+  const cardBg =
+    !lastScanned ? 'bg-white' :
+    lastScanned.status === 'PRESENT' ? 'bg-emerald-50/30' :
+    lastScanned.status === 'LATE' ? 'bg-amber-50/30' :
+    lastScanned.status === 'NOT_FOUND' ? 'bg-rose-50/30' :
+    lastScanned.status === 'ALREADY_MARKED' ? 'bg-blue-50/30' : 'bg-slate-50/30';
+
+  const cardBorderColor =
+    !lastScanned ? 'border-l-slate-300' :
+    lastScanned.status === 'PRESENT' ? 'border-l-emerald-500' :
+    lastScanned.status === 'LATE' ? 'border-l-amber-500' :
+    lastScanned.status === 'NOT_FOUND' ? 'border-l-rose-500' :
+    lastScanned.status === 'ALREADY_MARKED' ? 'border-l-blue-500' : 'border-l-slate-300';
 
   return (
     <div className="space-y-5">
@@ -878,6 +910,143 @@ export default function AttendanceModule({ students, staff }: AttendanceModulePr
           <p className="text-[10px] text-slate-400 mt-0.5">{context === 'student' ? 'Students late' : 'Staff late'}</p>
         </div>
       </div>
+
+      {/* ── Last Scanned Person Hero Card ────────────────────────────────────── */}
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={lastScanned ? `${lastScanned.id}-${lastScanned.time}-${lastScanned.status}` : 'empty'}
+          initial={{ opacity: 0, scale: 0.98, y: 6 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.98 }}
+          transition={{ duration: 0.2 }}
+          className={`relative border border-slate-100 rounded-2xl shadow-sm overflow-hidden flex flex-col border-l-[6px] ${cardBorderColor} ${cardBg}`}
+        >
+          {/* Background Watermark */}
+          <div className="absolute right-0 bottom-0 pointer-events-none opacity-[0.03]">
+            <svg width="260" height="260" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+              <path fill="#000000" d="M43.9,-75.7C57,-69.1,67.8,-57.4,75.4,-44.2C83,-31,87.4,-15.5,88.1,0.4C88.8,16.3,85.8,32.6,77.7,46.5C69.6,60.4,56.4,71.9,41.9,80.5C27.4,89.1,11.6,94.8,-3.7,101.4C-19.1,108,-34.1,115.6,-46.8,109.8C-59.5,104,-69.9,84.8,-79.1,68.4C-88.3,52,-96.3,38.4,-97.7,24.3C-99.1,10.2,-93.9,-4.4,-85.9,-16.3C-77.9,-28.2,-67,-37.4,-56,-45.5C-45,-53.6,-33.9,-60.6,-22.1,-67.2C-10.3,-73.8,2.2,-80,15.1,-79.6C28,-79.2,41,-72.2,43.9,-75.7Z" transform="translate(100 100) scale(1.2)" />
+            </svg>
+          </div>
+
+          {/* Card Header */}
+          <div className="relative z-10 flex items-center justify-between px-6 pt-5 pb-3 border-b border-slate-100/60">
+            <div className="flex items-center gap-2.5">
+              {lastScanned && (lastScanned.status === 'PRESENT' || lastScanned.status === 'LATE') ? (
+                <div className={`flex items-center justify-center w-6 h-6 rounded-full text-white ${lastScanned.status === 'PRESENT' ? 'bg-emerald-500' : 'bg-amber-500'}`}>
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                  </svg>
+                </div>
+              ) : lastScanned?.status === 'NOT_FOUND' ? (
+                <div className="flex items-center justify-center w-6 h-6 rounded-full bg-rose-500 text-white font-bold text-xs">!</div>
+              ) : lastScanned?.status === 'ALREADY_MARKED' ? (
+                <div className="flex items-center justify-center w-6 h-6 rounded-full bg-blue-500 text-white font-bold text-xs">ℹ</div>
+              ) : (
+                <div className="flex items-center justify-center w-6 h-6 rounded-full bg-slate-200 text-slate-500">
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                </div>
+              )}
+              <span className="text-xs font-black text-slate-700 tracking-wider uppercase">Last Scanned Person</span>
+            </div>
+            {lastScanned && (
+              <>
+                {(lastScanned.status === 'PRESENT' || lastScanned.status === 'LATE') && (
+                  <span className={`px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider ${
+                    lastScanned.status === 'PRESENT' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
+                  }`}>
+                    {lastScanned.status}
+                  </span>
+                )}
+                {lastScanned.status === 'NOT_FOUND' && (
+                  <span className="px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-rose-100 text-rose-700">
+                    Not Found
+                  </span>
+                )}
+                {lastScanned.status === 'ALREADY_MARKED' && (
+                  <span className="px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-blue-100 text-blue-700">
+                    Already Marked
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+
+          {/* Card Body */}
+          <div className="relative z-10 p-6 flex flex-col sm:flex-row items-center gap-6">
+            {!lastScanned ? (
+              <div className="flex-1 flex flex-col items-center justify-center text-center py-6 gap-3">
+                <div className="w-16 h-16 rounded-full bg-slate-100 border-2 border-dashed border-slate-200 flex items-center justify-center text-slate-300">
+                  <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8H3m2 8H3m18-8h.01M5 16H3" />
+                  </svg>
+                </div>
+                <div>
+                  <p className="text-slate-600 font-bold text-sm">Awaiting Attendance Scan</p>
+                  <p className="text-slate-400 text-xs mt-0.5">Scan an ID barcode, QR code, or type 6-digit ID above</p>
+                </div>
+              </div>
+            ) : lastScanned.status === 'NOT_FOUND' ? (
+              <div className="flex-1 flex flex-col items-center justify-center text-center py-6 gap-2">
+                <div className="w-14 h-14 rounded-full bg-rose-100 text-rose-600 font-black text-2xl flex items-center justify-center">?</div>
+                <div>
+                  <p className="font-black text-slate-800 text-lg">ID Not Registered</p>
+                  <p className="text-rose-600 text-sm font-mono font-bold mt-1">{lastScanned.id}</p>
+                  <p className="text-slate-400 text-xs mt-0.5">This ID is not found in the {context === 'student' ? 'students' : 'staff'} database</p>
+                </div>
+              </div>
+            ) : lastScanned.status === 'ALREADY_MARKED' ? (
+              <div className="flex-1 flex flex-col items-center justify-center text-center py-6 gap-2">
+                <div className="w-14 h-14 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center">
+                  <svg className="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                </div>
+                <div>
+                  <p className="font-black text-slate-800 text-lg">Already Marked Today</p>
+                  <p className="text-blue-600 text-sm font-mono font-bold mt-1">{lastScanned.name} ({lastScanned.id})</p>
+                  <p className="text-slate-400 text-xs mt-0.5">Attendance has already been recorded for this date</p>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="shrink-0 flex items-center justify-center">
+                  <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-gradient-to-br from-[#1B2D5B] to-[#132247] text-white flex flex-col items-center justify-center shadow-md font-bold text-2xl tracking-wider">
+                    {lastScanned.initials}
+                  </div>
+                </div>
+                <div className="flex-1 space-y-2.5 text-center sm:text-left">
+                  <div>
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{context === 'student' ? 'Student Profile' : 'Staff Profile'}</span>
+                    <h3 className="font-black text-[#1B2D5B] text-xl sm:text-2xl tracking-tight">{lastScanned.name}</h3>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs pt-1">
+                    <div className="bg-white/80 border border-slate-100 rounded-lg p-2">
+                      <span className="text-[10px] font-bold text-slate-400 uppercase block">ID Number</span>
+                      <span className="font-mono font-bold text-slate-700">{lastScanned.id}</span>
+                    </div>
+                    <div className="bg-white/80 border border-slate-100 rounded-lg p-2">
+                      <span className="text-[10px] font-bold text-slate-400 uppercase block">{context === 'student' ? 'Class' : 'Designation'}</span>
+                      <span className="font-semibold text-slate-700">{lastScanned.extraInfo.split('-')[0].trim()}</span>
+                    </div>
+                    <div className="bg-white/80 border border-slate-100 rounded-lg p-2">
+                      <span className="text-[10px] font-bold text-slate-400 uppercase block">Scan Time</span>
+                      <span className="font-mono font-bold text-slate-800">{lastScanned.time}</span>
+                    </div>
+                    <div className="bg-white/80 border border-slate-100 rounded-lg p-2">
+                      <span className="text-[10px] font-bold text-slate-400 uppercase block">Status</span>
+                      <span className={`font-bold ${lastScanned.status === 'PRESENT' ? 'text-emerald-600' : 'text-amber-600'}`}>
+                        {lastScanned.status}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </motion.div>
+      </AnimatePresence>
 
       {/* ── Last 5 Scanned List ──────────────────────────────────────────────── */}
       <div className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
