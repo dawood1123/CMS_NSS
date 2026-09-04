@@ -190,11 +190,13 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
     const isSunday = new Date(year, month, day).getDay() === 0;
     const isManualHoliday = Array.isArray(settings?.manualHolidays) && settings.manualHolidays.includes(dateStr);
 
+    if (isSunday || isManualHoliday) return 'H';
+
     const dayRecords = records[dateStr];
     const key = `${id}|${dateStr}|${context}`;
     const record = dayRecords ? dayRecords[key] : null;
 
-    // Explicit manual record takes precedence if present
+    // Explicit record for THIS specific person
     if (record) {
       if (record.status === 'PRESENT') return 'P';
       if (record.status === 'LATE') return 'L';
@@ -202,26 +204,7 @@ export default function AttendanceReportModule({ students, staff }: AttendanceRe
       if (record.status === 'LEAVE') return 'LV';
     }
 
-    if (isSunday || isManualHoliday) return 'H';
-
-    const checkDate = new Date(year, month, day);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    // If future date, empty
-    if (checkDate > today) return '';
-
-    // If no one took attendance that day, don't show absent
-    if (!dayRecords || Object.keys(dayRecords).length === 0) {
-      return '';
-    }
-
-    // If checkDate is today, and not marked yet, leave blank
-    if (checkDate.getTime() === today.getTime()) {
-      return '';
-    }
-
-    return 'A';
+    return '';
   };
 
   const filteredPeople = useMemo(() => {
