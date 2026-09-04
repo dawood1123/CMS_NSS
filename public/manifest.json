@@ -2,7 +2,7 @@
   "name": "National School System",
   "short_name": "NSS Portal",
   "description": "National School System - Comprehensive Fee Management & Attendance Portal",
-  "id": "/Apex_IT_internship/",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

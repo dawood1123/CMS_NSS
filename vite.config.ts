@@ -5,7 +5,7 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
-    base: '/Apex_IT_internship/',
+    base: './',
     plugins: [react(), tailwindcss()],
     build: {
       outDir: 'dist',
