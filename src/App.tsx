@@ -817,6 +817,21 @@ export default function App() {
     return students.find(s => s.id.toLowerCase() === feeStudentId.trim().toLowerCase()) || null;
   }, [feeStudentId, students]);
 
+  // Keep fee form in sync when matched student changes
+  useEffect(() => {
+    if (matchedSubmissionStudent) {
+      const studentFee = matchedSubmissionStudent.monthlyTuitionFee ?? 3500;
+      const monthRecord = selectedYearPaidMonths[feeMonth];
+      if (monthRecord?.partiallyPaid && !monthRecord?.paid && monthRecord.tuitionRemaining) {
+        setReceivedTuitionAmount(monthRecord.tuitionRemaining);
+        setTuitionAmount(monthRecord.tuitionTotal ?? studentFee);
+      } else {
+        setTuitionAmount(studentFee);
+        setReceivedTuitionAmount(studentFee);
+      }
+    }
+  }, [matchedSubmissionStudent?.id, matchedSubmissionStudent?.monthlyTuitionFee]);
+
   // Dynamically resolve paid months mapping for the selected academic feeYear
   const selectedYearPaidMonths = useMemo(() => {
     if (!matchedSubmissionStudent) return {};
@@ -843,15 +858,23 @@ export default function App() {
       const totalExamPaid = monthlyTuitionPayments.reduce((sum, pm) => sum + pm.examFee, 0);
       const totalBookletPaid = monthlyTuitionPayments.reduce((sum, pm) => sum + (pm.bookletFee ?? 0), 0);
       
-      const standardTuition = 3500; // standard base tuition
+      // Dynamically resolve expected full tuition for this month:
+      // 1. If any payment in this month recorded tuitionTotal, take the latest one.
+      // 2. Or if baseMonths[month]?.tuitionTotal is already recorded.
+      // 3. Or student's configured monthlyTuitionFee.
+      // 4. Default fallback: 3500.
+      const paymentsWithTotal = monthlyTuitionPayments.filter(pm => typeof pm.tuitionTotal === 'number' && pm.tuitionTotal > 0);
+      const expectedTuition = paymentsWithTotal.length > 0
+        ? paymentsWithTotal[paymentsWithTotal.length - 1].tuitionTotal!
+        : (baseMonths[month]?.tuitionTotal ?? matchedSubmissionStudent.monthlyTuitionFee ?? 3500);
       
-      if (totalTuitionPaid >= standardTuition) {
+      if (totalTuitionPaid >= expectedTuition) {
         baseMonths[month] = {
           paid: true,
           partiallyPaid: false,
           amountPaid: totalPaidOverall,
-          tuitionTotal: standardTuition,
-          tuitionPaid: standardTuition,
+          tuitionTotal: expectedTuition,
+          tuitionPaid: expectedTuition,
           tuitionRemaining: 0,
           transportPaid: totalTransportPaid,
           examPaid: totalExamPaid,
@@ -865,9 +888,9 @@ export default function App() {
           paid: false,
           partiallyPaid: true,
           amountPaid: totalPaidOverall,
-          tuitionTotal: standardTuition,
+          tuitionTotal: expectedTuition,
           tuitionPaid: totalTuitionPaid,
-          tuitionRemaining: standardTuition - totalTuitionPaid,
+          tuitionRemaining: Math.max(0, expectedTuition - totalTuitionPaid),
           transportPaid: totalTransportPaid,
           examPaid: totalExamPaid,
           bookletPaid: totalBookletPaid,
@@ -1017,8 +1040,12 @@ export default function App() {
 
     if (paymentsForMonth.length > 0) {
       const totalTuitionPaid = paymentsForMonth.reduce((sum, pm) => sum + pm.tuitionFee, 0);
-      const standardTuition = 3500;
-      if (totalTuitionPaid >= standardTuition) {
+      const paymentsWithTotal = paymentsForMonth.filter(pm => typeof pm.tuitionTotal === 'number' && pm.tuitionTotal > 0);
+      const expectedTuition = paymentsWithTotal.length > 0
+        ? paymentsWithTotal[paymentsWithTotal.length - 1].tuitionTotal!
+        : (student.paidMonths?.[month]?.tuitionTotal ?? student.monthlyTuitionFee ?? 3500);
+
+      if (totalTuitionPaid >= expectedTuition) {
         return 'PAID';
       } else if (totalTuitionPaid > 0) {
         return 'PARTIAL';
@@ -1054,15 +1081,19 @@ export default function App() {
       const totalTransportPaid = monthlyTuitionPayments.reduce((sum, pm) => sum + pm.transportFee, 0);
       const totalExamPaid = monthlyTuitionPayments.reduce((sum, pm) => sum + pm.examFee, 0);
       const totalBookletPaid = monthlyTuitionPayments.reduce((sum, pm) => sum + (pm.bookletFee ?? 0), 0);
-      const standardTuition = 3500;
+
+      const paymentsWithTotal = monthlyTuitionPayments.filter(pm => typeof pm.tuitionTotal === 'number' && pm.tuitionTotal > 0);
+      const expectedTuition = paymentsWithTotal.length > 0
+        ? paymentsWithTotal[paymentsWithTotal.length - 1].tuitionTotal!
+        : (baseMonths[month]?.tuitionTotal ?? selectedStudentDetailed.monthlyTuitionFee ?? 3500);
       
-      if (totalTuitionPaid >= standardTuition) {
+      if (totalTuitionPaid >= expectedTuition) {
         baseMonths[month] = {
           paid: true,
           partiallyPaid: false,
           amountPaid: totalPaidOverall,
-          tuitionTotal: standardTuition,
-          tuitionPaid: standardTuition,
+          tuitionTotal: expectedTuition,
+          tuitionPaid: expectedTuition,
           tuitionRemaining: 0,
           transportPaid: totalTransportPaid,
           examPaid: totalExamPaid,
@@ -1076,9 +1107,9 @@ export default function App() {
           paid: false,
           partiallyPaid: true,
           amountPaid: totalPaidOverall,
-          tuitionTotal: standardTuition,
+          tuitionTotal: expectedTuition,
           tuitionPaid: totalTuitionPaid,
-          tuitionRemaining: standardTuition - totalTuitionPaid,
+          tuitionRemaining: Math.max(0, expectedTuition - totalTuitionPaid),
           transportPaid: totalTransportPaid,
           examPaid: totalExamPaid,
           bookletPaid: totalBookletPaid,
@@ -1106,6 +1137,7 @@ export default function App() {
   const [admParentEmail, setAdmParentEmail] = useState<string>('');
   const [admAddress, setAdmAddress] = useState<string>('');
   const [admAdmissionDate, setAdmAdmissionDate] = useState<string>(getTodayDateString());
+  const [admTuitionFee, setAdmTuitionFee] = useState<number | ''>(3500);
   const [admFormError, setAdmFormError] = useState<string | null>(null);
 
   // --- STAFF REGISTRY FORM STATE ---
@@ -1409,6 +1441,7 @@ export default function App() {
   const [editParentEmail, setEditParentEmail] = useState<string>('');
   const [editAddress, setEditAddress] = useState<string>('');
   const [editAdmissionDate, setEditAdmissionDate] = useState<string>('');
+  const [editTuitionFee, setEditTuitionFee] = useState<number | ''>(3500);
   const [editPhotoUrl, setEditPhotoUrl] = useState<string>('');
   const [editFormError, setEditFormError] = useState<string | null>(null);
 
@@ -1425,6 +1458,7 @@ export default function App() {
     setAdmParentEmail('');
     setAdmAddress('');
     setAdmAdmissionDate(getTodayDateString());
+    setAdmTuitionFee(3500);
     setAdmFormError(null);
   };
 
@@ -1491,6 +1525,7 @@ export default function App() {
       parentEmail: admParentEmail.trim() || undefined,
       address: admAddress.trim(),
       admissionDate: admAdmissionDate,
+      monthlyTuitionFee: admTuitionFee === '' ? 3500 : Number(admTuitionFee),
       paidMonths: {}
     };
 
@@ -1579,6 +1614,7 @@ export default function App() {
       parentEmail: editParentEmail.trim() || undefined,
       address: editAddress.trim(),
       admissionDate: editAdmissionDate,
+      monthlyTuitionFee: editTuitionFee === '' ? 3500 : Number(editTuitionFee),
       photoUrl: editPhotoUrl.trim() || undefined
     };
 
@@ -1660,6 +1696,7 @@ export default function App() {
         academicYear: feeYear,
         month: feeMonth,
         tuitionFee: currentTuitionPaid,
+        tuitionTotal: tuitionTotal,
         transportFee: currentTransportPaid,
         examFee: currentExamPaid,
         bookletFee: currentBookletPaid,
@@ -1706,15 +1743,17 @@ export default function App() {
             const batch = writeBatch(db);
             batch.set(doc(db, 'payments', currentReceiptNo), cleanUndefined(newFeePayment));
 
+            const studentUpdates: Partial<Student> = {};
+            if (tuitionTotal > 0) {
+              studentUpdates.monthlyTuitionFee = tuitionTotal;
+            }
             if (feeYear === LEGACY_PAID_MONTHS_YEAR) {
-              const updatedPaidMonths = {
+              studentUpdates.paidMonths = {
                 ...matchedSubmissionStudent.paidMonths,
                 [feeMonth]: updatedMonthEntry
               };
-              batch.update(doc(db, 'students', matchedSubmissionStudent.id), {
-                paidMonths: updatedPaidMonths
-              });
             }
+            batch.update(doc(db, 'students', matchedSubmissionStudent.id), cleanUndefined(studentUpdates));
 
             await batch.commit();
             console.log(`Successfully logged fee payment ${currentReceiptNo} and updated student ${matchedSubmissionStudent.id} in Firestore.`);
@@ -1726,22 +1765,23 @@ export default function App() {
           handleFirestoreError(err, OperationType.WRITE, `payments/${currentReceiptNo}`);
         }
       } else {
-        if (feeYear === LEGACY_PAID_MONTHS_YEAR) {
-          setStudents(prevStudents => {
-            return prevStudents.map(student => {
-              if (student.id === matchedSubmissionStudent.id) {
-                return {
-                  ...student,
+        setStudents(prevStudents => {
+          return prevStudents.map(student => {
+            if (student.id === matchedSubmissionStudent.id) {
+              return {
+                ...student,
+                ...(tuitionTotal > 0 ? { monthlyTuitionFee: tuitionTotal } : {}),
+                ...(feeYear === LEGACY_PAID_MONTHS_YEAR ? {
                   paidMonths: {
                     ...student.paidMonths,
                     [feeMonth]: updatedMonthEntry
                   }
-                };
-              }
-              return student;
-            });
+                } : {})
+              };
+            }
+            return student;
           });
-        }
+        });
 
         setPayments(prev => [...prev, newFeePayment]);
       }
@@ -1872,10 +1912,10 @@ export default function App() {
 
   const getExpectedFeeForStudent = (student: Student) => {
     const lastMonthPaid = Object.keys(student.paidMonths).pop();
-    if (lastMonthPaid) {
+    if (lastMonthPaid && student.paidMonths[lastMonthPaid]?.amountPaid) {
       return student.paidMonths[lastMonthPaid].amountPaid;
     }
-    return 3500; // Base tuition default
+    return student.monthlyTuitionFee ?? 3500; // Base tuition default
   };
 
   const totalFeesCollected = useMemo(() => {
@@ -2668,6 +2708,7 @@ export default function App() {
                         setEditParentEmail(selectedStudentDetailed.parentEmail || '');
                         setEditAddress(selectedStudentDetailed.address);
                         setEditAdmissionDate(selectedStudentDetailed.admissionDate);
+                        setEditTuitionFee(selectedStudentDetailed.monthlyTuitionFee ?? 3500);
                         setEditPhotoUrl(selectedStudentDetailed.photoUrl || '');
                         setEditFormError(null);
                         setIsEditingStudent(true);
@@ -3462,9 +3503,11 @@ export default function App() {
                                     // Auto-fill received amount with remaining balance if partial
                                     if (isPartialMonth && monthRecord?.tuitionRemaining) {
                                       setReceivedTuitionAmount(monthRecord.tuitionRemaining);
-                                      setTuitionAmount(monthRecord.tuitionTotal ?? 3500);
+                                      setTuitionAmount(monthRecord.tuitionTotal ?? matchedSubmissionStudent?.monthlyTuitionFee ?? 3500);
                                     } else {
-                                      setReceivedTuitionAmount(tuitionAmount);
+                                      const defaultTuition = matchedSubmissionStudent?.monthlyTuitionFee ?? 3500;
+                                      setTuitionAmount(defaultTuition);
+                                      setReceivedTuitionAmount(defaultTuition);
                                     }
                                   }}
                                   className={`px-3 py-2.5 rounded-full text-xs font-semibold transition-all duration-150 border uppercase tracking-wider flex items-center justify-center space-x-1 select-none ${
@@ -3516,8 +3559,9 @@ export default function App() {
                                 setFeeYear(Number(e.target.value));
                                 setFeeMonth(getCurrentMonthName());
                                 setReceiptPreview(null);
-                                setReceivedTuitionAmount(3500);
-                                setTuitionAmount(3500);
+                                const defaultTuition = matchedSubmissionStudent?.monthlyTuitionFee ?? 3500;
+                                setReceivedTuitionAmount(defaultTuition);
+                                setTuitionAmount(defaultTuition);
                               }}
                               className="w-full px-4 py-2.5 rounded-lg border border-slate-200 focus:border-[#1B2D5B] focus:ring-1 focus:ring-[#1B2D5B] focus:outline-none bg-slate-50 text-sm font-semibold text-slate-700 shadow-sm"
                             >
@@ -4765,7 +4809,7 @@ export default function App() {
                         <h4 className="text-xs font-semibold text-slate-800 tracking-wider uppercase">Class Information</h4>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                         <div className="space-y-1.5">
                           <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="admission-class-grade">
                             Admission Class Grade
@@ -4808,6 +4852,20 @@ export default function App() {
                             onChange={(e) => setAdmAdmissionDate(e.target.value)}
                             className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all font-mono"
                             required
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-semibold text-slate-600 uppercase" htmlFor="admission-tuition-fee">
+                            Monthly Tuition (PKR)
+                          </label>
+                          <input
+                            id="admission-tuition-fee"
+                            type="number"
+                            value={admTuitionFee}
+                            onChange={(e) => setAdmTuitionFee(e.target.value === '' ? '' : Number(e.target.value))}
+                            placeholder="3500"
+                            className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all font-mono"
                           />
                         </div>
                       </div>
@@ -5500,7 +5558,7 @@ export default function App() {
                       <h4 className="text-xs font-semibold text-slate-800 tracking-wider uppercase">Class Assignment</h4>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
                       <div className="space-y-1.5">
                         <label className="block text-xs font-semibold text-slate-600 uppercase">Target Class *</label>
                         <select
@@ -5535,6 +5593,17 @@ export default function App() {
                           <option value="B">B</option>
                           <option value="C">C</option>
                         </select>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-600 uppercase">Monthly Tuition (PKR)</label>
+                        <input
+                          type="number"
+                          value={editTuitionFee}
+                          onChange={(e) => setEditTuitionFee(e.target.value === '' ? '' : Number(e.target.value))}
+                          placeholder="3500"
+                          className="w-full px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1B2D5B] focus:outline-none text-sm text-slate-800 transition-all font-mono"
+                        />
                       </div>
                     </div>
                   </div>

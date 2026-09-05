@@ -9,6 +9,7 @@ export interface FeePayment {
   academicYear: number;
   month: string;
   tuitionFee: number;
+  tuitionTotal?: number;
   transportFee: number;
   examFee: number;
   bookletFee?: number;
@@ -33,6 +34,7 @@ export interface Student {
   address: string;
   admissionDate: string;
   photoUrl?: string;
+  monthlyTuitionFee?: number;
   
   // Legacy paid months lookup table, retained for seeded demo records
   paidMonths: {
