@@ -2,7 +2,7 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
-
+import { supabase } from './lib/supabaseClient';
 import React, { useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -53,10 +53,21 @@ import {
 import { ALL_MONTHS, INITIAL_STUDENTS, INITIAL_ALL_PAYMENTS } from './data';
 import AttendanceModule from './AttendanceModule';
 import AttendanceReportModule from './AttendanceReportModule';
-import { collection, onSnapshot, doc, writeBatch } from 'firebase/firestore';
+// import { collection, onSnapshot, doc, writeBatch } from 'firebase/firestore';
+// import {
+//   db,
+//   isFirebaseConfigured,
+//   getNextReceiptNumber,
+//   incrementReceiptNumber,
+//   migrateDataIfEmpty,
+//   handleFirestoreError,
+//   OperationType,
+//   ensureDatabaseConnection,
+//   cleanUndefined,
+//   formatReceiptNumber
+// } from './firebase';
 import {
-  db,
-  isFirebaseConfigured,
+  isSupabaseConfigured as isFirebaseConfigured,
   getNextReceiptNumber,
   incrementReceiptNumber,
   migrateDataIfEmpty,
@@ -65,7 +76,7 @@ import {
   ensureDatabaseConnection,
   cleanUndefined,
   formatReceiptNumber
-} from './firebase';
+} from './supabase';
 
 const getTodayDateString = () => {
   const d = new Date();
@@ -482,93 +493,138 @@ export default function App() {
   }, []);
 
   // --- REAL-TIME FIREBASE SYNCRONIZATION & SEEDING ---
-  useEffect(() => {
-    let active = true;
+  // useEffect(() => {
+  //   let active = true;
 
-    async function initFirebaseSync() {
-      if (!isFirebaseConfigured) return;
+  //   async function initFirebaseSync() {
+  //     if (!isFirebaseConfigured) return;
 
-      // Ensure Firestore database is properly resolved and connected
-      try {
-        await ensureDatabaseConnection();
-      } catch (err) {
-        console.error('Database connection verification failed:', err);
-      }
+  //     // Ensure Firestore database is properly resolved and connected
+  //     try {
+  //       await ensureDatabaseConnection();
+  //     } catch (err) {
+  //       console.error('Database connection verification failed:', err);
+  //     }
 
-      if (!active || !db) return;
+  //     if (!active || !db) return;
 
-      try {
-        // Run migration/seeding if database has no student records
-        await migrateDataIfEmpty();
-      } catch (err) {
-        console.error('Migration failed:', err);
-      }
+  //     try {
+  //       // Run migration/seeding if database has no student records
+  //       await migrateDataIfEmpty();
+  //     } catch (err) {
+  //       console.error('Migration failed:', err);
+  //     }
 
-      if (!active) return;
+  //     if (!active) return;
 
-      // Subscribe to students collection in real-time
-      const unsubscribeStudents = onSnapshot(collection(db, 'students'), (snapshot) => {
-        const loadedStudents: Student[] = [];
-        snapshot.forEach((docRef) => {
-          loadedStudents.push(docRef.data() as Student);
-        });
+  //     // Subscribe to students collection in real-time
+  //     const unsubscribeStudents = onSnapshot(collection(db, 'students'), (snapshot) => {
+  //       const loadedStudents: Student[] = [];
+  //       snapshot.forEach((docRef) => {
+  //         loadedStudents.push(docRef.data() as Student);
+  //       });
 
-        if (active) {
-          setStudents(loadedStudents);
-        }
-      }, (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'students');
-      });
+  //       if (active) {
+  //         setStudents(loadedStudents);
+  //       }
+  //     }, (error) => {
+  //       handleFirestoreError(error, OperationType.LIST, 'students');
+  //     });
 
-      // Subscribe to staff collection in real-time
-      const unsubscribeStaff = onSnapshot(collection(db, 'staff'), (snapshot) => {
-        const loadedStaff: Staff[] = [];
-        snapshot.forEach((docRef) => {
-          loadedStaff.push(docRef.data() as Staff);
-        });
+  //     // Subscribe to staff collection in real-time
+  //     const unsubscribeStaff = onSnapshot(collection(db, 'staff'), (snapshot) => {
+  //       const loadedStaff: Staff[] = [];
+  //       snapshot.forEach((docRef) => {
+  //         loadedStaff.push(docRef.data() as Staff);
+  //       });
 
-        if (active) {
-          setStaff(loadedStaff);
-        }
-      }, (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'staff');
-      });
+  //       if (active) {
+  //         setStaff(loadedStaff);
+  //       }
+  //     }, (error) => {
+  //       handleFirestoreError(error, OperationType.LIST, 'staff');
+  //     });
 
-      // Subscribe to payments log in real-time
-      const unsubscribePayments = onSnapshot(collection(db, 'payments'), (snapshot) => {
-        const loadedPayments: FeePayment[] = [];
-        snapshot.forEach((docRef) => {
-          loadedPayments.push(docRef.data() as FeePayment);
-        });
+  //     // Subscribe to payments log in real-time
+  //     const unsubscribePayments = onSnapshot(collection(db, 'payments'), (snapshot) => {
+  //       const loadedPayments: FeePayment[] = [];
+  //       snapshot.forEach((docRef) => {
+  //         loadedPayments.push(docRef.data() as FeePayment);
+  //       });
 
-        if (active) {
-          setPayments(loadedPayments);
-        }
-      }, (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'payments');
-      });
+  //       if (active) {
+  //         setPayments(loadedPayments);
+  //       }
+  //     }, (error) => {
+  //       handleFirestoreError(error, OperationType.LIST, 'payments');
+  //     });
 
-      return () => {
-        unsubscribeStudents();
-        unsubscribePayments();
-        unsubscribeStaff();
-      };
+  //     return () => {
+  //       unsubscribeStudents();
+  //       unsubscribePayments();
+  //       unsubscribeStaff();
+  //     };
+  //   }
+
+  //   let cleanupPromise: Promise<void | (() => void)> | null = null;
+  //   if (isFirebaseConfigured && db) {
+  //     cleanupPromise = initFirebaseSync();
+  //   }
+
+  //   return () => {
+  //     active = false;
+  //     if (cleanupPromise) {
+  //       cleanupPromise.then((cleanup) => {
+  //         if (cleanup) cleanup();
+  //       });
+  //     }
+  //   };
+  // }, []);
+
+  // --- SUPABASE DATA LOAD ---
+useEffect(() => {
+  let active = true;
+
+  async function loadAllData() {
+    if (!isFirebaseConfigured) return;
+
+    try {
+      await ensureDatabaseConnection();
+    } catch (err) {
+      console.error('Supabase connection failed:', err);
     }
 
-    let cleanupPromise: Promise<void | (() => void)> | null = null;
-    if (isFirebaseConfigured && db) {
-      cleanupPromise = initFirebaseSync();
+    // Students load karo
+    const { data: studentsData, error: studentsErr } = await supabase
+      .from('students')
+      .select('*');
+    if (active && !studentsErr && studentsData) {
+      setStudents(studentsData as Student[]);
     }
 
-    return () => {
-      active = false;
-      if (cleanupPromise) {
-        cleanupPromise.then((cleanup) => {
-          if (cleanup) cleanup();
-        });
-      }
-    };
-  }, []);
+    // Staff load karo
+    const { data: staffData, error: staffErr } = await supabase
+      .from('staff')
+      .select('*');
+    if (active && !staffErr && staffData) {
+      setStaff(staffData as Staff[]);
+    }
+
+    // Payments load karo
+    const { data: paymentsData, error: paymentsErr } = await supabase
+      .from('payments')
+      .select('*');
+    if (active && !paymentsErr && paymentsData) {
+      setPayments(paymentsData as FeePayment[]);
+    }
+  }
+
+  loadAllData();
+
+  return () => {
+    active = false;
+  };
+}, []);
 
   // Auto-redirect if regular admin lands on restricted tabs
   useEffect(() => {
@@ -655,117 +711,204 @@ export default function App() {
     }
   };
 
+  // const handleBulkDeleteStudents = async () => {
+  //   if (selectedStudentIds.length === 0) return;
+  //   const confirmDelete = window.confirm(
+  //     `Are you sure you want to permanently delete the ${selectedStudentIds.length} selected student(s) and all of their fee payment history records? This action cannot be undone.`
+  //   );
+  //   if (!confirmDelete) return;
+
+  //   try {
+  //     setLoaderTitle('Deleting Student Records');
+  //     setLoaderSubtitle(`Permanently removing ${selectedStudentIds.length} selected student profile(s) and associated fee history records from the database...`);
+  //     setIsSubmittingFee(true);
+  //     const batch = writeBatch(db);
+
+  //     selectedStudentIds.forEach(studentId => {
+  //       batch.delete(doc(db, 'students', studentId));
+  //       const studentPayments = payments.filter(p => p.studentId === studentId);
+  //       studentPayments.forEach(payment => {
+  //         batch.delete(doc(db, 'payments', payment.receiptNo));
+  //       });
+  //     });
+
+  //     await batch.commit();
+  //     setSelectedStudentIds([]);
+  //     setToastMessage({
+  //       type: 'success',
+  //       text: `Successfully deleted ${selectedStudentIds.length} student(s) and their payment history records.`
+  //     });
+  //   } catch (error: any) {
+  //     console.error("Error bulk deleting students:", error);
+  //     alert("Error deleting students: " + error.message);
+  //   } finally {
+  //     setIsSubmittingFee(false);
+  //   }
+  // };
+
   const handleBulkDeleteStudents = async () => {
-    if (selectedStudentIds.length === 0) return;
-    const confirmDelete = window.confirm(
-      `Are you sure you want to permanently delete the ${selectedStudentIds.length} selected student(s) and all of their fee payment history records? This action cannot be undone.`
-    );
-    if (!confirmDelete) return;
+  if (selectedStudentIds.length === 0) return;
+  const confirmDelete = window.confirm(
+    `Are you sure you want to permanently delete the ${selectedStudentIds.length} selected student(s) and all of their fee payment history records? This action cannot be undone.`
+  );
+  if (!confirmDelete) return;
 
-    try {
-      setLoaderTitle('Deleting Student Records');
-      setLoaderSubtitle(`Permanently removing ${selectedStudentIds.length} selected student profile(s) and associated fee history records from the database...`);
-      setIsSubmittingFee(true);
-      const batch = writeBatch(db);
+  try {
+    setLoaderTitle('Deleting Student Records');
+    setLoaderSubtitle(`Permanently removing ${selectedStudentIds.length} selected student profile(s) and associated fee history records from the database...`);
+    setIsSubmittingFee(true);
 
-      selectedStudentIds.forEach(studentId => {
-        batch.delete(doc(db, 'students', studentId));
-        const studentPayments = payments.filter(p => p.studentId === studentId);
-        studentPayments.forEach(payment => {
-          batch.delete(doc(db, 'payments', payment.receiptNo));
-        });
-      });
+    // Supabase: students delete karo
+    const { error: studentsErr } = await supabase
+      .from('students')
+      .delete()
+      .in('id', selectedStudentIds);
+    if (studentsErr) throw studentsErr;
 
-      await batch.commit();
-      setSelectedStudentIds([]);
-      setToastMessage({
-        type: 'success',
-        text: `Successfully deleted ${selectedStudentIds.length} student(s) and their payment history records.`
-      });
-    } catch (error: any) {
-      console.error("Error bulk deleting students:", error);
-      alert("Error deleting students: " + error.message);
-    } finally {
-      setIsSubmittingFee(false);
-    }
-  };
+    // Supabase: unke payments delete karo
+    const { error: paymentsErr } = await supabase
+      .from('payments')
+      .delete()
+      .in('studentId', selectedStudentIds);
+    if (paymentsErr) throw paymentsErr;
 
-  const handleBulkPromoteStudents = async () => {
-    if (selectedStudentIds.length === 0) return;
+    setSelectedStudentIds([]);
+    setToastMessage({
+      type: 'success',
+      text: `Successfully deleted ${selectedStudentIds.length} student(s) and their payment history records.`
+    });
+  } catch (error: any) {
+    console.error("Error bulk deleting students:", error);
+    alert("Error deleting students: " + error.message);
+  } finally {
+    setIsSubmittingFee(false);
+  }
+};
+  // const handleBulkPromoteStudents = async () => {
+  //   if (selectedStudentIds.length === 0) return;
 
-    // Find all students to be promoted
-    const studentsToPromote = students.filter(s => selectedStudentIds.includes(s.id));
+  //   // Find all students to be promoted
+  //   const studentsToPromote = students.filter(s => selectedStudentIds.includes(s.id));
 
-    // Check if any selected student is eligible for promotion
-    const canPromoteAny = studentsToPromote.some(s => getNextClass(s.classGrade) !== null);
-    if (!canPromoteAny) {
-      alert("Selected student(s) are already in the highest grade (Grade 8) and cannot be promoted further.");
-      return;
-    }
+  //   // Check if any selected student is eligible for promotion
+  //   const canPromoteAny = studentsToPromote.some(s => getNextClass(s.classGrade) !== null);
+  //   if (!canPromoteAny) {
+  //     alert("Selected student(s) are already in the highest grade (Grade 8) and cannot be promoted further.");
+  //     return;
+  //   }
 
-    const confirmPromote = window.confirm(
-      `Are you sure you want to promote the ${selectedStudentIds.length} selected student(s) to their next respective classes?`
-    );
-    if (!confirmPromote) return;
+  //   const confirmPromote = window.confirm(
+  //     `Are you sure you want to promote the ${selectedStudentIds.length} selected student(s) to their next respective classes?`
+  //   );
+  //   if (!confirmPromote) return;
 
-    try {
-      setLoaderTitle('Promoting Students');
-      setLoaderSubtitle(`Promoting ${selectedStudentIds.length} selected student(s) to the next class grade in the database...`);
-      setIsSubmittingFee(true);
+  //   try {
+  //     setLoaderTitle('Promoting Students');
+  //     setLoaderSubtitle(`Promoting ${selectedStudentIds.length} selected student(s) to the next class grade in the database...`);
+  //     setIsSubmittingFee(true);
 
-      if (isFirebaseConfigured && db) {
-        const batch = writeBatch(db);
-        let promotedCount = 0;
+  //     if (isFirebaseConfigured && db) {
+  //       const batch = writeBatch(db);
+  //       let promotedCount = 0;
 
-        studentsToPromote.forEach(student => {
-          const nextClass = getNextClass(student.classGrade);
-          if (nextClass) {
-            const docRef = doc(db, 'students', student.id);
-            batch.update(docRef, { classGrade: nextClass });
-            promotedCount++;
-          }
-        });
+  //       studentsToPromote.forEach(student => {
+  //         const nextClass = getNextClass(student.classGrade);
+  //         if (nextClass) {
+  //           const docRef = doc(db, 'students', student.id);
+  //           batch.update(docRef, { classGrade: nextClass });
+  //           promotedCount++;
+  //         }
+  //       });
 
-        if (promotedCount > 0) {
-          await batch.commit();
-        }
+  //       if (promotedCount > 0) {
+  //         await batch.commit();
+  //       }
 
-        setToastMessage({
-          type: 'success',
-          text: `Successfully promoted ${promotedCount} student(s) to the next class.`
-        });
-      } else {
-        // Local state fallback
-        let promotedCount = 0;
-        setStudents(prev =>
-          prev.map(student => {
-            if (selectedStudentIds.includes(student.id)) {
-              const nextClass = getNextClass(student.classGrade);
-              if (nextClass) {
-                promotedCount++;
-                return { ...student, classGrade: nextClass };
-              }
-            }
-            return student;
-          })
-        );
+  //       setToastMessage({
+  //         type: 'success',
+  //         text: `Successfully promoted ${promotedCount} student(s) to the next class.`
+  //       });
+  //     } else {
+  //       // Local state fallback
+  //       let promotedCount = 0;
+  //       setStudents(prev =>
+  //         prev.map(student => {
+  //           if (selectedStudentIds.includes(student.id)) {
+  //             const nextClass = getNextClass(student.classGrade);
+  //             if (nextClass) {
+  //               promotedCount++;
+  //               return { ...student, classGrade: nextClass };
+  //             }
+  //           }
+  //           return student;
+  //         })
+  //       );
 
-        setToastMessage({
-          type: 'success',
-          text: `Successfully promoted ${promotedCount} student(s) to the next class (Local Mode).`
-        });
-      }
+  //       setToastMessage({
+  //         type: 'success',
+  //         text: `Successfully promoted ${promotedCount} student(s) to the next class (Local Mode).`
+  //       });
+  //     }
 
-      setSelectedStudentIds([]);
-    } catch (error: any) {
-      console.error("Error promoting students:", error);
-      alert("Error promoting students: " + error.message);
-    } finally {
-      setIsSubmittingFee(false);
-    }
-  };
+  //     setSelectedStudentIds([]);
+  //   } catch (error: any) {
+  //     console.error("Error promoting students:", error);
+  //     alert("Error promoting students: " + error.message);
+  //   } finally {
+  //     setIsSubmittingFee(false);
+  //   }
+  // };
 
   // --- WINDOW 1: FEE SUBMISSION FORM STATE ---
+
+  const handleBulkPromoteStudents = async () => {
+  if (selectedStudentIds.length === 0) return;
+
+  const studentsToPromote = students.filter(s => selectedStudentIds.includes(s.id));
+  const canPromoteAny = studentsToPromote.some(s => getNextClass(s.classGrade) !== null);
+  if (!canPromoteAny) {
+    alert("Selected student(s) are already in the highest grade (Grade 8) and cannot be promoted further.");
+    return;
+  }
+
+  const confirmPromote = window.confirm(
+    `Are you sure you want to promote the ${selectedStudentIds.length} selected student(s) to their next respective classes?`
+  );
+  if (!confirmPromote) return;
+
+  try {
+    setLoaderTitle('Promoting Students');
+    setLoaderSubtitle(`Promoting ${selectedStudentIds.length} selected student(s) to the next class grade in the database...`);
+    setIsSubmittingFee(true);
+
+    let promotedCount = 0;
+
+    // Ek-ek student ko update karo
+    for (const student of studentsToPromote) {
+      const nextClass = getNextClass(student.classGrade);
+      if (nextClass) {
+        const { error } = await supabase
+          .from('students')
+          .update({ classGrade: nextClass })
+          .eq('id', student.id);
+        if (!error) promotedCount++;
+      }
+    }
+
+    setToastMessage({
+      type: 'success',
+      text: `Successfully promoted ${promotedCount} student(s) to the next class.`
+    });
+
+    setSelectedStudentIds([]);
+  } catch (error: any) {
+    console.error("Error promoting students:", error);
+    alert("Error promoting students: " + error.message);
+  } finally {
+    setIsSubmittingFee(false);
+  }
+};
+
   const [feeStudentId, setFeeStudentId] = useState<string>('');
   const [feeMonth, setFeeMonth] = useState<string>(getCurrentMonthName()); // Default to current month name dynamically
   const [feeYear, setFeeYear] = useState<number>(new Date().getFullYear());
@@ -1293,19 +1436,34 @@ export default function App() {
       joiningDate: admStaffJoiningDate
     };
 
+    // const saveToDb = async () => {
+    //   if (isFirebaseConfigured && db) {
+    //     try {
+    //       const batch = writeBatch(db);
+    //       batch.set(doc(db, 'staff', formattedId), cleanUndefined(newStaff));
+    //       await batch.commit();
+    //     } catch (err) {
+    //       handleFirestoreError(err, OperationType.WRITE, `staff/${formattedId}`);
+    //     }
+    //   } else {
+    //     setStaff(prev => [...prev, newStaff]);
+    //   }
+    // };
+
     const saveToDb = async () => {
-      if (isFirebaseConfigured && db) {
-        try {
-          const batch = writeBatch(db);
-          batch.set(doc(db, 'staff', formattedId), cleanUndefined(newStaff));
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, `staff/${formattedId}`);
-        }
-      } else {
-        setStaff(prev => [...prev, newStaff]);
-      }
-    };
+  if (isFirebaseConfigured) {
+    try {
+      const { error } = await supabase
+        .from('staff')
+        .upsert(cleanUndefined(newStaff));
+      if (error) throw error;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `staff/${formattedId}`);
+    }
+  } else {
+    setStaff(prev => [...prev, newStaff]);
+  }
+};
 
     saveToDb();
 
@@ -1366,19 +1524,34 @@ export default function App() {
       joiningDate: editStaffJoiningDate
     };
 
+    // const updateDb = async () => {
+    //   if (isFirebaseConfigured && db) {
+    //     try {
+    //       const batch = writeBatch(db);
+    //       batch.set(doc(db, 'staff', editStaffId), cleanUndefined(updatedStaff), { merge: true });
+    //       await batch.commit();
+    //     } catch (err) {
+    //       handleFirestoreError(err, OperationType.WRITE, `staff/${editStaffId}`);
+    //     }
+    //   } else {
+    //     setStaff(prev => prev.map(s => s.id === editStaffId ? updatedStaff : s));
+    //   }
+    // };
+
     const updateDb = async () => {
-      if (isFirebaseConfigured && db) {
-        try {
-          const batch = writeBatch(db);
-          batch.set(doc(db, 'staff', editStaffId), cleanUndefined(updatedStaff), { merge: true });
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, `staff/${editStaffId}`);
-        }
-      } else {
-        setStaff(prev => prev.map(s => s.id === editStaffId ? updatedStaff : s));
-      }
-    };
+  if (isFirebaseConfigured) {
+    try {
+      const { error } = await supabase
+        .from('staff')
+        .upsert(cleanUndefined(updatedStaff));
+      if (error) throw error;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `staff/${editStaffId}`);
+    }
+  } else {
+    setStaff(prev => prev.map(s => s.id === editStaffId ? updatedStaff : s));
+  }
+};
 
     await updateDb();
 
@@ -1402,29 +1575,41 @@ export default function App() {
     setLoaderSubtitle(`Removing ${selectedStaffIds.length} staff profile(s) from database...`);
     setIsSubmittingFee(true);
 
-    try {
-      if (isFirebaseConfigured && db) {
-        const batch = writeBatch(db);
-        selectedStaffIds.forEach(id => {
-          batch.delete(doc(db, 'staff', id));
-        });
-        await batch.commit();
-      } else {
-        setStaff(prev => prev.filter(s => !selectedStaffIds.includes(s.id)));
-      }
+    // try {
+    //   if (isFirebaseConfigured && db) {
+    //     const batch = writeBatch(db);
+    //     selectedStaffIds.forEach(id => {
+    //       batch.delete(doc(db, 'staff', id));
+    //     });
+    //     await batch.commit();
+    //   } else {
+    //     setStaff(prev => prev.filter(s => !selectedStaffIds.includes(s.id)));
+    //   }
 
-      setSelectedStaffIds([]);
-      setToastMessage({
-        type: 'success',
-        text: `Successfully deleted ${selectedStaffIds.length} staff member(s).`
-      });
-    } catch (error: any) {
-      console.error("Error bulk deleting staff:", error);
-      alert("Error deleting staff: " + error.message);
-    } finally {
-      setIsSubmittingFee(false);
+    try {
+    if (isFirebaseConfigured) {
+      const { error } = await supabase
+        .from('staff')
+        .delete()
+        .in('id', selectedStaffIds);
+      if (error) throw error;
+    } else {
+      setStaff(prev => prev.filter(s => !selectedStaffIds.includes(s.id)));
     }
-  };
+
+    setSelectedStaffIds([]);
+    setToastMessage({
+      type: 'success',
+      text: `Successfully deleted ${selectedStaffIds.length} staff member(s).`
+    });
+  } catch (error: any) {
+    console.error("Error bulk deleting staff:", error);
+    alert("Error deleting staff: " + error.message);
+  } finally {
+    setIsSubmittingFee(false);
+  }
+};
+
 
   // --- EDIT STUDENT PROFILE STATE ---
   const [isEditingStudent, setIsEditingStudent] = useState<boolean>(false);
@@ -1529,21 +1714,36 @@ export default function App() {
       paidMonths: {}
     };
 
-    const saveToDb = async () => {
-      if (isFirebaseConfigured && db) {
-        try {
-          const batch = writeBatch(db);
-          batch.set(doc(db, 'students', formattedId), cleanUndefined(newStudent));
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, `students/${formattedId}`);
-        }
-      } else {
-        // Fallback
-        setStudents(prev => [...prev, newStudent]);
-      }
-    };
+    // const saveToDb = async () => {
+    //   if (isFirebaseConfigured && db) {
+    //     try {
+    //       const batch = writeBatch(db);
+    //       batch.set(doc(db, 'students', formattedId), cleanUndefined(newStudent));
+    //       await batch.commit();
+    //     } catch (err) {
+    //       handleFirestoreError(err, OperationType.WRITE, `students/${formattedId}`);
+    //     }
+    //   } else {
+    //     // Fallback
+    //     setStudents(prev => [...prev, newStudent]);
+    //   }
+    // };
 
+    const saveToDb = async () => {
+  if (isFirebaseConfigured) {
+    try {
+      const { error } = await supabase
+        .from('students')
+        .upsert(cleanUndefined(newStudent));
+      if (error) throw error;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `students/${formattedId}`);
+    }
+  } else {
+    // Fallback
+    setStudents(prev => [...prev, newStudent]);
+  }
+};
     saveToDb();
 
     // Show success message
@@ -1623,14 +1823,22 @@ export default function App() {
       setLoaderSubtitle(`Syncing changes for student ${editFullName} (${editStudentId}) to the database...`);
       setIsSubmittingFee(true);
 
-      if (isFirebaseConfigured && db) {
-        const batch = writeBatch(db);
-        batch.set(doc(db, 'students', editStudentId), cleanUndefined(updatedStudent));
-        await batch.commit();
-      } else {
-        setStudents(prev => prev.map(s => s.id === editStudentId ? updatedStudent : s));
-      }
+      // if (isFirebaseConfigured && db) {
+      //   const batch = writeBatch(db);
+      //   batch.set(doc(db, 'students', editStudentId), cleanUndefined(updatedStudent));
+      //   await batch.commit();
+      // } else {
+      //   setStudents(prev => prev.map(s => s.id === editStudentId ? updatedStudent : s));
+      // }
 
+      if (isFirebaseConfigured) {
+  const { error } = await supabase
+    .from('students')
+    .upsert(cleanUndefined(updatedStudent));
+  if (error) throw error;
+} else {
+  setStudents(prev => prev.map(s => s.id === editStudentId ? updatedStudent : s));
+}
       setIsEditingStudent(false);
       setToastMessage({
         type: 'success',
@@ -1736,55 +1944,112 @@ export default function App() {
           paymentMethod: paymentMethod
         };
 
+      // if (isFirebaseConfigured) {
+      //   try {
+      //     await ensureDatabaseConnection();
+      //     if (db) {
+      //       const batch = writeBatch(db);
+      //       batch.set(doc(db, 'payments', currentReceiptNo), cleanUndefined(newFeePayment));
+
+      //       const studentUpdates: Partial<Student> = {};
+      //       if (tuitionTotal > 0) {
+      //         studentUpdates.monthlyTuitionFee = tuitionTotal;
+      //       }
+      //       if (feeYear === LEGACY_PAID_MONTHS_YEAR) {
+      //         studentUpdates.paidMonths = {
+      //           ...matchedSubmissionStudent.paidMonths,
+      //           [feeMonth]: updatedMonthEntry
+      //         };
+      //       }
+      //       batch.update(doc(db, 'students', matchedSubmissionStudent.id), cleanUndefined(studentUpdates));
+
+      //       await batch.commit();
+      //       console.log(`Successfully logged fee payment ${currentReceiptNo} and updated student ${matchedSubmissionStudent.id} in Firestore.`);
+      //     } else {
+      //       throw new Error("Firestore DB is not initialized.");
+      //     }
+      //   } catch (err: any) {
+      //     console.error("Firestore fee submission failed:", err);
+      //     handleFirestoreError(err, OperationType.WRITE, `payments/${currentReceiptNo}`);
+      //   }
+      // } else {
+      //   setStudents(prevStudents => {
+      //     return prevStudents.map(student => {
+      //       if (student.id === matchedSubmissionStudent.id) {
+      //         return {
+      //           ...student,
+      //           ...(tuitionTotal > 0 ? { monthlyTuitionFee: tuitionTotal } : {}),
+      //           ...(feeYear === LEGACY_PAID_MONTHS_YEAR ? {
+      //             paidMonths: {
+      //               ...student.paidMonths,
+      //               [feeMonth]: updatedMonthEntry
+      //             }
+      //           } : {})
+      //         };
+      //       }
+      //       return student;
+      //     });
+      //   });
+
+      //   setPayments(prev => [...prev, newFeePayment]);
+      // }
+
       if (isFirebaseConfigured) {
-        try {
-          await ensureDatabaseConnection();
-          if (db) {
-            const batch = writeBatch(db);
-            batch.set(doc(db, 'payments', currentReceiptNo), cleanUndefined(newFeePayment));
+  try {
+    await ensureDatabaseConnection();
 
-            const studentUpdates: Partial<Student> = {};
-            if (tuitionTotal > 0) {
-              studentUpdates.monthlyTuitionFee = tuitionTotal;
-            }
-            if (feeYear === LEGACY_PAID_MONTHS_YEAR) {
-              studentUpdates.paidMonths = {
-                ...matchedSubmissionStudent.paidMonths,
-                [feeMonth]: updatedMonthEntry
-              };
-            }
-            batch.update(doc(db, 'students', matchedSubmissionStudent.id), cleanUndefined(studentUpdates));
+    // 1. Payment insert karo
+    const { error: paymentErr } = await supabase
+      .from('payments')
+      .upsert(cleanUndefined(newFeePayment));
+    if (paymentErr) throw paymentErr;
 
-            await batch.commit();
-            console.log(`Successfully logged fee payment ${currentReceiptNo} and updated student ${matchedSubmissionStudent.id} in Firestore.`);
-          } else {
-            throw new Error("Firestore DB is not initialized.");
-          }
-        } catch (err: any) {
-          console.error("Firestore fee submission failed:", err);
-          handleFirestoreError(err, OperationType.WRITE, `payments/${currentReceiptNo}`);
-        }
-      } else {
-        setStudents(prevStudents => {
-          return prevStudents.map(student => {
-            if (student.id === matchedSubmissionStudent.id) {
-              return {
-                ...student,
-                ...(tuitionTotal > 0 ? { monthlyTuitionFee: tuitionTotal } : {}),
-                ...(feeYear === LEGACY_PAID_MONTHS_YEAR ? {
-                  paidMonths: {
-                    ...student.paidMonths,
-                    [feeMonth]: updatedMonthEntry
-                  }
-                } : {})
-              };
-            }
-            return student;
-          });
-        });
+    // 2. Student update karo (tuition fee + paidMonths)
+    const studentUpdates: any = {};
+    if (tuitionTotal > 0) {
+      studentUpdates.monthlyTuitionFee = tuitionTotal;
+    }
+    if (feeYear === LEGACY_PAID_MONTHS_YEAR) {
+      studentUpdates.paidMonths = {
+        ...matchedSubmissionStudent.paidMonths,
+        [feeMonth]: updatedMonthEntry
+      };
+    }
 
-        setPayments(prev => [...prev, newFeePayment]);
+    if (Object.keys(studentUpdates).length > 0) {
+      const { error: studentErr } = await supabase
+        .from('students')
+        .update(cleanUndefined(studentUpdates))
+        .eq('id', matchedSubmissionStudent.id);
+      if (studentErr) throw studentErr;
+    }
+
+    console.log(`Successfully logged fee payment ${currentReceiptNo} and updated student ${matchedSubmissionStudent.id} in Supabase.`);
+  } catch (err: any) {
+    console.error("Supabase fee submission failed:", err);
+    handleFirestoreError(err, OperationType.WRITE, `payments/${currentReceiptNo}`);
+  }
+} else {
+  setStudents(prevStudents => {
+    return prevStudents.map(student => {
+      if (student.id === matchedSubmissionStudent.id) {
+        return {
+          ...student,
+          ...(tuitionTotal > 0 ? { monthlyTuitionFee: tuitionTotal } : {}),
+          ...(feeYear === LEGACY_PAID_MONTHS_YEAR ? {
+            paidMonths: {
+              ...student.paidMonths,
+              [feeMonth]: updatedMonthEntry
+            }
+          } : {})
+        };
       }
+      return student;
+    });
+  });
+
+  setPayments(prev => [...prev, newFeePayment]);
+}
 
       try {
         await incrementReceiptNumber(receiptSequence);
